@@ -200,6 +200,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 .acoes-todas button{min-height:54px;border-radius:14px;font-weight:800;font-size:15.5px;border:1px solid var(--linha);
   background:var(--painel2);color:var(--texto)}
 .acoes-todas .primario{background:var(--azul);border-color:var(--azul);color:#fff}
+.acoes-todas .fechar{grid-column:1/-1;color:var(--muted)}
 .legenda-box{width:100%;border:1px solid var(--linha);background:var(--painel2);color:var(--texto);border-radius:13px;
   padding:13px 14px;font-size:15px;min-height:96px;resize:vertical;line-height:1.5;margin-bottom:10px}
 
@@ -366,20 +367,21 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>5 · Gerar e publicar</h2>
-        <p class="ajuda">Gere as imagens e toque em <strong>Salvar / enviar</strong> para mandar direto para o Instagram, Facebook ou WhatsApp — o arquivo sai limpo, só com a arte da TV Cidade.</p>
+        <p class="ajuda">Gere as imagens e toque em <strong>Salvar / enviar</strong> para mandar direto para o Instagram, Facebook ou WhatsApp — o arquivo sai limpo, só com a arte da TV Cidade. No carrossel, um toque em <strong>Salvar / enviar todas</strong> manda o conjunto inteiro de uma vez — sem abrir foto por foto. Depois de enviar, os resultados fecham sozinhos e a página fica limpa para a próxima publicação.</p>
         <button class="btn-gerar" id="btnGerar" type="button">Gerar imagens</button>
         <div id="saida" hidden>
-          <div class="resultados" id="resultados"></div>
           <div class="acoes-todas">
-            <button id="btnCompartilharTodas" class="primario" type="button">Salvar / enviar todas</button>
-            <button id="btnBaixarTodas" type="button">Tentar baixar todas direto</button>
+            <button id="btnCompartilharTodas" class="primario" type="button">Salvar / enviar todas de uma vez</button>
+            <button id="btnBaixarTodas" type="button">Baixar todas em sequência</button>
+            <button id="btnFecharResultados" class="fechar" type="button">Concluir e fechar resultados</button>
           </div>
           <p class="status-salvar" id="statusFotos" aria-live="polite" hidden></p>
+          <div class="resultados" id="resultados"></div>
           <div class="passos">
             <strong>Como guardar na galeria</strong>
             <ol>
-              <li>Toque em <strong>Salvar / enviar</strong> — abre a folha do telefone (Instagram, Facebook, WhatsApp ou salvar no aparelho).</li>
-              <li>Ou toque em <strong>Baixar para a galeria</strong> numa imagem: ela abre numa aba nova; lá, segure o dedo sobre a imagem e toque em “Baixar imagem”.</li>
+              <li>Toque em <strong>Salvar / enviar todas de uma vez</strong> — abre a folha do telefone (Instagram, Facebook, WhatsApp ou salvar no aparelho) já com o carrossel inteiro. Ao concluir, os resultados fecham sozinhos.</li>
+              <li>Se o aparelho não aceitar várias de uma vez, toque em <strong>Baixar todas em sequência</strong> — as imagens vão para a galeria uma atrás da outra, num toque só.</li>
             </ol>
           </div>
         </div>
@@ -461,7 +463,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>4 · Gerar e publicar</h2>
-        <p class="ajuda">A geração roda no seu telefone, com o áudio original, e dura o mesmo tempo do vídeo. O arquivo sai em <strong>MP4 padrão (H.264 + AAC)</strong>, que roda no WhatsApp, no Instagram e no Facebook. Ao terminar, baixe para a galeria e publique a partir dela.</p>
+        <p class="ajuda">A geração roda no seu telefone, com o áudio original, e dura o mesmo tempo do vídeo. O arquivo sai em <strong>MP4 padrão (H.264 + AAC)</strong>, que roda no WhatsApp, no Instagram e no Facebook. Ao terminar, baixe para a galeria e publique a partir dela. Depois de enviar ou baixar, o resultado fecha sozinho e a página fica limpa para a próxima publicação.</p>
         <button class="btn-gerar" id="vBtnGerar" type="button" disabled>Gerar vídeo</button>
         <div id="vProgresso" class="progresso" hidden>
           <div class="trilho"><div class="barra" id="vBarra"></div></div>
@@ -477,6 +479,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
             <button id="vCompartilhar" class="primario" type="button">Salvar / enviar vídeo</button>
             <button id="vBaixarGaleria" class="secundario" type="button">Baixar para a galeria</button>
             <button id="vBaixarDireto" class="direto" type="button">Tentar download direto</button>
+            <button id="vFecharResultado" class="direto" type="button">Concluir e fechar resultado</button>
           </div>
           <!-- resultado do toque LOGO abaixo dos botões: antes ficava depois
                das instruções, fora da tela do celular, e o toque parecia morto -->
@@ -902,6 +905,9 @@ $("inputFotos").addEventListener("change", function(e){
   var arquivos = Array.from(e.target.files || []);
   e.target.value = "";
   if (!arquivos.length) return;
+  /* foto nova = publicação nova: os downloads gerados antes fecham,
+     para não confundir com os da matéria anterior */
+  if (typeof gerados !== "undefined" && gerados.length) fecharResultadosFotos();
   if (fotos.length === 1 && fotos[0].exemplo) fotos = [];
   var vagas = 5 - fotos.length;
   if (vagas <= 0){ toast("Limite de 5 fotos. Remova uma para trocar."); return; }
@@ -1119,6 +1125,8 @@ $("btnGerar").addEventListener("click", async function(){
   });
   gerados.forEach(function(g){ URL.revokeObjectURL(g.url); });
   gerados = [];
+  $("resultados").innerHTML = "";
+  $("saida").hidden = true;
   try {
     for (var i = 0; i < trabalhos.length; i++){
       btn.textContent = "Gerando " + (i+1) + " de " + trabalhos.length + "…";
@@ -1182,9 +1190,37 @@ function abrirEmNovaAba(url){
   try { aba = window.open(url, "_blank"); } catch(e){}
   return !!aba;
 }
+/* Depois de gerar e compartilhar, o resultado fecha sozinho: nada da
+   publicação antiga fica na página confundindo a próxima. Sem banco de
+   dados nem histórico — o arquivo vive na galeria/no aplicativo enviado. */
+function fecharResultadosFotos(mensagem){
+  gerados.forEach(function(g){ URL.revokeObjectURL(g.url); });
+  gerados = [];
+  $("resultados").innerHTML = "";
+  $("statusFotos").hidden = true;
+  $("saida").hidden = true;
+  $("ampliada").hidden = true;
+  $("ampliadaImg").removeAttribute("src");
+  if (mensagem) toastLongo(mensagem);
+}
+function retirarGerados(lista, mensagem){
+  var restantes = gerados.filter(function(g){ return lista.indexOf(g) === -1; });
+  lista.forEach(function(g){ URL.revokeObjectURL(g.url); });
+  gerados = restantes;
+  if (!gerados.length){
+    fecharResultadosFotos(mensagem);
+  } else {
+    mostrarResultados();
+    toastLongo(mensagem + " Restam " + gerados.length + " imagem(ns) abaixo para enviar.");
+  }
+}
 function mostrarResultados(){
   var box = $("resultados"); box.innerHTML = "";
   $("statusFotos").hidden = true;
+  $("btnCompartilharTodas").textContent =
+    "Salvar / enviar todas (" + gerados.length + ") de uma vez";
+  $("btnBaixarTodas").textContent =
+    "Baixar todas (" + gerados.length + ") em sequência";
   gerados.forEach(function(g){
     var d = document.createElement("div"); d.className = "resultado";
     d.innerHTML = '<img alt="Arte gerada da TV Cidade"><div class="nome-arq"></div>' +
@@ -1223,7 +1259,7 @@ function baixarArquivo(g){
   a.href = g.url; a.download = g.nome; a.rel = "noopener";
   document.body.appendChild(a); a.click(); a.remove();
 }
-function baixarLista(lista, status, btn){
+function baixarLista(lista, status, btn, fecharAoTerminar){
   var restaurar = feedbackToque(btn, "Tentando baixar…");
   mostrarStatus(status, "Toque recebido — tentando baixar direto…", false);
   if (!lista.length){
@@ -1238,8 +1274,16 @@ function baixarLista(lista, status, btn){
     setTimeout(restaurar, 800);
     return;
   }
-  mostrarStatus(status, "Tentando baixar " + lista.length + " imagem(ns) direto. Confira a notificação do Chrome e a galeria. Se em alguns segundos nada aparecer, o download foi bloqueado aqui dentro — use Salvar / enviar, ou Baixar para a galeria em cada imagem.", false);
+  mostrarStatus(status, "Baixando " + lista.length + " imagem(ns) em sequência. Confira a notificação do Chrome e a galeria. Se em alguns segundos nada aparecer, o download foi bloqueado aqui dentro — use Salvar / enviar todas de uma vez.", false);
   setTimeout(restaurar, 1500);
+  if (fecharAoTerminar && !emIframe){
+    var baixadas = lista.slice();
+    setTimeout(function(){
+      var mesmas = gerados.length === baixadas.length &&
+        baixadas.every(function(g){ return gerados.indexOf(g) !== -1; });
+      if (mesmas) fecharResultadosFotos("Imagens baixadas para a galeria — resultados fechados. A página ficou limpa para a próxima publicação.");
+    }, (lista.length - 1) * 900 + 3500);
+  }
 }
 function copiarImagem(g){
   if (!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === "undefined")
@@ -1272,7 +1316,7 @@ async function compartilhar(lista, status, btn){
     mostrarStatus(status, "Não consegui preparar o arquivo para enviar (" + (e && e.name ? e.name : "erro") + "). Toque em Baixar para a galeria.", true);
     return;
   }
-  if (podeCompartilhar(arquivos)){
+  if (podeCompartilhar(arquivos) || (lista.length > 1 && navigator.share)){
     mostrarStatus(status, "Abrindo a folha do telefone… escolha Instagram, Facebook, WhatsApp ou salvar no aparelho.", false);
     var respondeu = false;
     /* se a moldura segurar a folha sem responder, avisa em vez de silêncio */
@@ -1283,7 +1327,7 @@ async function compartilhar(lista, status, btn){
       /* só o arquivo: sem título/texto, nada vira legenda na publicação */
       await navigator.share({ files:arquivos });
       respondeu = true;
-      mostrarStatus(status, "Pronto — enviado. Se o aplicativo escolhido não recebeu a imagem, toque em Baixar para a galeria e publique a partir dela.", false);
+      retirarGerados(lista, "Pronto — enviado e resultado fechado. A página ficou limpa para a próxima publicação; se o aplicativo escolhido não recebeu, gere de novo.");
       return;
     } catch(e){
       respondeu = true;
@@ -1291,14 +1335,21 @@ async function compartilhar(lista, status, btn){
         mostrarStatus(status, "Envio cancelado — nada foi enviado. Toque em Salvar / enviar de novo, ou em Baixar para a galeria.", false);
         return;
       }
-      mostrarStatus(status, "Salvar / enviar foi bloqueado aqui dentro (" + (e && e.name ? e.name : "erro") + "). Toque em Baixar para a galeria: a imagem abre numa aba nova e lá você salva segurando o dedo sobre ela.", true);
+      if (lista.length > 1 && !emIframe){
+        mostrarStatus(status, "Este aparelho não compartilha várias imagens de uma vez — baixando todas em sequência para a galeria…", false);
+        baixarLista(lista, status, null, true);
+        return;
+      }
+      mostrarStatus(status, lista.length > 1
+        ? "Este aparelho recusou enviar as " + lista.length + " imagens de uma vez (" + (e && e.name ? e.name : "erro") + "). Toque em Baixar todas em sequência, ou envie uma por uma nos botões de cada foto."
+        : "Salvar / enviar foi bloqueado aqui dentro (" + (e && e.name ? e.name : "erro") + "). Toque em Baixar para a galeria: a imagem abre numa aba nova e lá você salva segurando o dedo sobre ela.", true);
       return;
     }
   }
   if (lista.length === 1){
     try {
       await copiarImagem(lista[0]);
-      mostrarStatus(status, "Este aparelho não abriu a folha de envio, mas a imagem foi copiada. Abra o WhatsApp ou o Instagram e cole. Para guardar na galeria, toque em Baixar para a galeria.", false);
+      retirarGerados(lista, "Imagem copiada e resultado fechado. Abra o WhatsApp ou o Instagram e cole; se precisar da imagem de novo, gere outra vez.");
       return;
     } catch(e){ /* cai para o aviso abaixo */ }
   }
@@ -1312,7 +1363,10 @@ $("ampliada").addEventListener("click", function(e){
   if (e.target === $("ampliada")) $("ampliada").hidden = true;
 });
 $("btnCompartilharTodas").addEventListener("click", function(){ compartilhar(gerados, $("statusFotos"), this); });
-$("btnBaixarTodas").addEventListener("click", function(){ baixarLista(gerados, $("statusFotos"), this); });
+$("btnBaixarTodas").addEventListener("click", function(){ baixarLista(gerados, $("statusFotos"), this, true); });
+$("btnFecharResultados").addEventListener("click", function(){
+  fecharResultadosFotos("Resultados fechados. A página ficou limpa para a próxima publicação.");
+});
 
 /* ================= vídeo: editor no aparelho =================
    O Daniel envia o vídeo bruto, preenche manchete/etiqueta/fontes e o
@@ -1494,7 +1548,7 @@ $("vInput").addEventListener("change", function(e){
   $("vBtnGerar").disabled = true;
   $("vBtnPlay").disabled = true;
   $("vSeek").disabled = true;
-  $("vResultado").hidden = true;
+  fecharResultadoVideo();
   $("vBtnContinuar").hidden = true;
   desenharVideoPreview();
 });
@@ -2098,6 +2152,19 @@ $("vBtnCancelar").addEventListener("click", function(){
       três pontinhos (⋮) do player, que grava em Downloads/galeria;
    3) download direto só como tentativa.
    Nenhum toque fica sem resposta: o resultado fica escrito na tela. */
+/* Depois de gerar e compartilhar/baixar, o resultado fecha sozinho:
+   nada da publicação antiga fica na página confundindo a próxima. */
+function fecharResultadoVideo(mensagem){
+  var saida = $("vSaida");
+  try { saida.pause(); } catch(e){}
+  saida.removeAttribute("src");
+  try { saida.load(); } catch(e){}
+  if (vSaidaUrl) URL.revokeObjectURL(vSaidaUrl);
+  vSaidaUrl = ""; vSaidaBlob = null; vSaidaNome = "";
+  $("vResultado").hidden = true;
+  $("vStatusSaida").hidden = true;
+  if (mensagem) toastLongo(mensagem);
+}
 function baixarVideoDireto(){
   var restaurar = feedbackToque($("vBaixarDireto"), "Tentando baixar…");
   statusSaidaVideo("Toque recebido — tentando baixar direto…", false);
@@ -2126,8 +2193,20 @@ function baixarVideoDireto(){
       "). Toque em Salvar / enviar vídeo, ou em Baixar para a galeria e siga os passos abaixo.", true);
   }
   setTimeout(restaurar, 1500);
+  /* fora do iframe o download grava na galeria: fecha o resultado em
+     seguida (o download usa uma URL própria, não é afetado). Dentro do
+     iframe o download pode ser bloqueado, então lá o resultado fica. */
+  if (!emIframe && vSaidaBlob){
+    var blobBaixado = vSaidaBlob;
+    setTimeout(function(){
+      if (vSaidaBlob === blobBaixado) fecharResultadoVideo("Baixando para a galeria — resultado fechado. A página ficou limpa para a próxima publicação.");
+    }, 3000);
+  }
 }
 $("vBaixarDireto").addEventListener("click", baixarVideoDireto);
+$("vFecharResultado").addEventListener("click", function(){
+  fecharResultadoVideo("Resultado fechado. A página ficou limpa para a próxima publicação.");
+});
 $("vBaixarGaleria").addEventListener("click", function(){
   var restaurar = feedbackToque(this, "Abrindo aba nova…");
   statusSaidaVideo("Toque recebido — abrindo o vídeo numa aba nova…", false);
@@ -2172,7 +2251,7 @@ $("vCompartilhar").addEventListener("click", async function(){
       /* só o arquivo: sem título/texto, nada vira legenda na publicação */
       await navigator.share({ files:[arquivo] });
       respondeu = true;
-      statusSaidaVideo("Pronto — enviado. Se o aplicativo escolhido não recebeu o vídeo, toque em Baixar para a galeria e publique a partir dela.", false);
+      fecharResultadoVideo("Pronto — enviado e resultado fechado. A página ficou limpa para a próxima publicação; se o aplicativo escolhido não recebeu o vídeo, gere de novo.");
     } catch(e){
       respondeu = true;
       if (e && e.name === "AbortError"){
