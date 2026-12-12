@@ -304,7 +304,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
     <div class="controles">
       <section class="card">
         <h2>1 · Fotos da matéria</h2>
-        <p class="ajuda">A Foto 1 é a capa do carrossel. Use as setas para mudar a ordem e toque numa foto para editar.</p>
+        <p class="ajuda">A Foto 1 é a capa do carrossel. Use as setas para mudar a ordem e toque numa foto para editar. Foto grande de câmera é reduzida automaticamente ao entrar — não trava a geração.</p>
         <input id="inputFotos" class="input-arquivo" type="file" accept="image/*" multiple aria-label="Enviar fotos">
         <div class="thumbs" id="thumbs"></div>
       </section>
@@ -370,7 +370,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>5 · Gerar e salvar</h2>
-        <p class="ajuda">Um toque gera e salva todas as imagens de uma vez. Depois, escolha o destino nos botões abaixo do resultado.</p>
+        <p class="ajuda">Um toque gera e salva todas as imagens de uma vez, uma por vez. Depois, escolha o destino nos botões abaixo do resultado.</p>
         <button class="btn-gerar" id="btnGerar" type="button">Gerar e salvar</button>
         <div id="saida" hidden>
           <div class="confirmacao" id="confirmacaoFotos" role="status">
@@ -404,7 +404,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
         <canvas id="vPreview" width="540" height="960" aria-label="Prévia do vídeo com a tarja"></canvas>
         <video id="vEl" playsinline preload="metadata"></video>
         <div class="preview-meta">
-          <span class="chip">Reel / Story 9:16 · 1080×1920</span>
+          <span class="chip">Reel / Story 9:16 · 30 fps constantes</span>
           <span class="chip exemplo" id="vChipSemVideo">Nenhum vídeo enviado</span>
         </div>
         <div class="v-controles">
@@ -465,12 +465,19 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>4 · Gerar vídeo</h2>
-        <p class="ajuda">Um toque gera o vídeo neste telefone, com o áudio original, em <strong>MP4 padrão (H.264 + AAC)</strong> — roda no WhatsApp, no Instagram e no Facebook. Ao terminar, ele salva na galeria e os destinos aparecem logo abaixo.</p>
+        <p class="ajuda">Um toque gera o vídeo neste aparelho <strong>quadro a quadro, fora do tempo real</strong> (não é gravação da tela): mesmo se o aparelho engasgar, nenhum quadro se perde e o resultado sai liso, a <strong>30 fps constantes</strong>, com o áudio original, em <strong>MP4 padrão (H.264 + AAC)</strong> — roda no WhatsApp, no Instagram e no Facebook. Pode demorar mais que a duração do vídeo; é normal. Ao terminar, ele salva na galeria e os destinos aparecem logo abaixo.</p>
+        <div class="slider-linha">
+          <div class="cab"><span>Qualidade do vídeo</span></div>
+          <div class="formatos" id="vQualidades" style="grid-template-columns:1fr 1fr">
+            <button data-q="1080" aria-pressed="true" type="button">1080×1920<small>padrão · mais nítido</small></button>
+            <button data-q="720" aria-pressed="false" type="button">720×1280<small>mais leve · gera mais rápido</small></button>
+          </div>
+        </div>
         <button class="btn-gerar" id="vBtnGerar" type="button" disabled>Gerar vídeo</button>
         <div id="vProgresso" class="progresso" hidden>
           <div class="trilho"><div class="barra" id="vBarra"></div></div>
           <div class="rotulo"><span id="vPct">0%</span><span id="vRestante"></span></div>
-          <div class="aviso-render">Gerando o vídeo neste aparelho. Não feche esta página, não troque de aplicativo e não bloqueie a tela até terminar.</div>
+          <div class="aviso-render">Gerando quadro a quadro neste aparelho — o progresso é real, quadro por quadro, e pode demorar mais que a duração do vídeo. Não feche esta página, não troque de aplicativo e não bloqueie a tela até terminar.</div>
           <p class="v-audio-status" id="vAudioStatus" aria-live="polite"></p>
           <button class="btn-cancelar" id="vBtnCancelar" type="button">Cancelar geração</button>
         </div>
@@ -532,6 +539,8 @@ var logo = new Image(); logo.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg
 logo.onload = function(){ desenhar(); desenharVideoPreview(); };
 
 function $(id){ return document.getElementById(id); }
+function respirar(){ return new Promise(function(r){ requestAnimationFrame(function(){ setTimeout(r, 0); }); }); }
+function dimsImg(img){ return { w:(img && (img.naturalWidth || img.width)) || 0, h:(img && (img.naturalHeight || img.height)) || 0 }; }
 function atual(){ return fotos[sel] || null; }
 function toast(msg){
   var t = $("toast"); t.textContent = msg; t.classList.add("mostra");
@@ -547,7 +556,8 @@ function toast(msg){
 var CHAVE_RASCUNHO = "editor-tv-cidade-rascunho-v1";
 var abaAtual = "fotos";
 var timerRascunho = null;
-var nivelMini = 1920; /* maior lado da foto guardada no rascunho */
+var nivelMini = 1600;
+var CHAVE_MINI = "editor-tv-cidade-foto-"; /* maior lado da foto guardada no rascunho */
 function limitarNum(v, min, max, padrao){
   v = Number(v);
   return isFinite(v) ? Math.min(max, Math.max(min, v)) : padrao;
@@ -555,15 +565,16 @@ function limitarNum(v, min, max, padrao){
 function miniaturaRascunho(foto, dim){
   if (foto.exemplo) return null;
   if (foto._mini && foto._miniDim && foto._miniDim <= dim) return foto._mini;
-  var img = foto.img;
-  if (!img || !img.naturalWidth) return foto._mini || null;
-  var escala = Math.min(1, dim / Math.max(img.naturalWidth, img.naturalHeight));
+  var img = foto.img, d = dimsImg(img);
+  if (!d.w) return foto._mini || null;
+  var escala = Math.min(1, dim / Math.max(d.w, d.h));
   var c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(img.naturalWidth * escala));
-  c.height = Math.max(1, Math.round(img.naturalHeight * escala));
+  c.width = Math.max(1, Math.round(d.w * escala));
+  c.height = Math.max(1, Math.round(d.h * escala));
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   try {
-    foto._mini = c.toDataURL("image/jpeg", dim >= 1600 ? 0.85 : dim >= 1100 ? 0.8 : 0.72);
+    foto._mini = c.toDataURL("image/jpeg", dim >= 1280 ? 0.8 : 0.72);
+    c.width = 0; c.height = 0;
     foto._miniDim = dim;
   } catch(e){ return foto._mini || null; }
   return foto._mini;
@@ -574,7 +585,7 @@ function montarRascunho(dim){
     encerramento:$("fEncerramento").checked, segura:$("fSegura").checked,
     legenda:$("legenda").value,
     fotos:fotos.map(function(f){
-      return { exemplo:!!f.exemplo, nome:f.nome, mini:miniaturaRascunho(f, dim),
+      return { exemplo:!!f.exemplo, nome:f.nome, mini:null, miniChave:f._miniChave || null,
         miniDim:f._miniDim || dim, mancheteOn:f.mancheteOn, categoria:f.categoria,
         manchete:f.manchete, fonteNoticia:f.fonteNoticia, fonteImagens:f.fonteImagens,
         zoom:f.zoom, ox:f.ox, oy:f.oy, pos:f.pos };
@@ -587,24 +598,44 @@ function montarRascunho(dim){
 }
 function salvarRascunhoAgora(){
   if (timerRascunho){ clearTimeout(timerRascunho); timerRascunho = null; }
-  var dims = [1920, 1440, 1080, 800, 640].filter(function(d){ return d <= nivelMini; });
+  var dims = [1600, 1280, 960, 720].filter(function(d){ return d <= nivelMini; });
+  if (!dims.length) dims = [720];
   for (var i = 0; i < dims.length; i++){
     try {
+      /* a miniatura de cada foto fica numa chave própria e só é gravada
+         quando muda; o rascunho em si é só texto (leve). Antes, cada
+         tecla regravava megabytes de foto e congelava a tela. */
+      fotos.forEach(function(f){
+        if (f.exemplo) return;
+        if (!f._miniChave)
+          f._miniChave = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 9);
+        var mini = miniaturaRascunho(f, dims[i]);
+        if (mini && f._miniSalva !== mini){
+          localStorage.setItem(CHAVE_MINI + f._miniChave, mini);
+          f._miniSalva = mini;
+        }
+      });
       localStorage.setItem(CHAVE_RASCUNHO, JSON.stringify(montarRascunho(dims[i])));
       nivelMini = dims[i];
+      var vivas = {};
+      fotos.forEach(function(f){ if (f._miniChave) vivas[CHAVE_MINI + f._miniChave] = 1; });
+      for (var k = localStorage.length - 1; k >= 0; k--){
+        var chave = localStorage.key(k);
+        if (chave && chave.indexOf(CHAVE_MINI) === 0 && !vivas[chave]) localStorage.removeItem(chave);
+      }
       return;
     } catch(e){ /* sem espaço neste tamanho: tenta guardar a foto menor */ }
   }
   /* último recurso: guarda só os textos e o enquadramento */
   try {
-    var r = montarRascunho(640);
-    r.fotos.forEach(function(f){ f.mini = null; });
+    var r = montarRascunho(720);
+    r.fotos.forEach(function(f){ f.mini = null; f.miniChave = null; });
     localStorage.setItem(CHAVE_RASCUNHO, JSON.stringify(r));
   } catch(e){}
 }
 function agendarSalvarRascunho(){
   if (timerRascunho) clearTimeout(timerRascunho);
-  timerRascunho = setTimeout(salvarRascunhoAgora, 600);
+  timerRascunho = setTimeout(salvarRascunhoAgora, 1500);
 }
 window.addEventListener("pagehide", salvarRascunhoAgora);
 document.addEventListener("visibilitychange", function(){
@@ -642,6 +673,11 @@ function restaurarRascunho(){
     videoComTexto = !!(vState.manchete.trim() || vState.fonteNoticia.trim() || vState.fonteImagens.trim());
   }
   var lista = Array.isArray(r.fotos) ? r.fotos.slice(0, 5) : [];
+  lista.forEach(function(d){
+    if (d && !d.mini && d.miniChave){
+      try { d.mini = localStorage.getItem(CHAVE_MINI + d.miniChave); } catch(e){}
+    }
+  });
   var comImagem = lista.filter(function(d){ return d && (d.exemplo || d.mini); });
   var fotoReal = false, textoFoto = false, semFoto = false;
   if (!comImagem.length && lista.length && lista[0]){
@@ -660,7 +696,8 @@ function restaurarRascunho(){
         fonteImagens:d.fonteImagens || "", zoom:limitarNum(d.zoom, 1, 3, 1),
         ox:limitarNum(d.ox, -1, 1, 0), oy:limitarNum(d.oy, -1, 1, 0),
         pos:limitarNum(d.pos, 0, 100, 0),
-        _mini:d.exemplo ? null : d.mini, _miniDim:d.miniDim || 0 };
+        _mini:d.exemplo ? null : d.mini, _miniDim:d.miniDim || 0,
+        _miniChave:d.miniChave || null, _miniSalva:d.exemplo ? null : d.mini };
       if (!f.exemplo) fotoReal = true;
       if ((f.manchete.trim() && f.manchete.trim() !== "Manchete de exemplo da TV Cidade") ||
           f.fonteNoticia.trim() || f.fonteImagens.trim()) textoFoto = true;
@@ -762,10 +799,11 @@ function quebrarTexto(ctx, texto, maxW){
 
 function desenharFoto(ctx, W, H, foto){
   ctx.fillStyle = "#16233f"; ctx.fillRect(0,0,W,H);
-  if (!foto || !foto.img || !foto.img.naturalWidth) return;
-  var img = foto.img;
-  var escala = Math.max(W/img.naturalWidth, H/img.naturalHeight) * foto.zoom;
-  var dw = img.naturalWidth*escala, dh = img.naturalHeight*escala;
+  if (!foto || !foto.img) return;
+  var img = foto.img, di = dimsImg(img);
+  if (!di.w) return;
+  var escala = Math.max(W/di.w, H/di.h) * foto.zoom;
+  var dw = di.w*escala, dh = di.h*escala;
   var x = (W-dw)/2 + foto.ox*W, y = (H-dh)/2 + foto.oy*H;
   x = Math.min(0, Math.max(W-dw, x)); y = Math.min(0, Math.max(H-dh, y));
   ctx.drawImage(img, x, y, dw, dh);
@@ -1045,6 +1083,65 @@ ligarGestosPrevia($("preview"), {
 });
 
 /* ================= fotos ================= */
+function liberarFoto(f){
+  if (!f) return;
+  if (f.url && f.url.indexOf("blob:") === 0) URL.revokeObjectURL(f.url);
+  if (f.img && f.img.tagName === "CANVAS"){ f.img.width = 0; f.img.height = 0; }
+  if (f._miniChave){ try { localStorage.removeItem(CHAVE_MINI + f._miniChave); } catch(e){} }
+}
+/* Foto de câmera (4000px+) NÃO fica guardada em tamanho original: decodifica
+   já reduzida (createImageBitmap com resize, quando o navegador oferece),
+   guarda no máximo 2560px no maior lado — de sobra para a arte 1080×1920
+   mesmo com zoom — e libera o original. Cinco fotos originais decodificadas
+   passavam de 200 MB e travavam prévia, rascunho e geração. */
+async function reduzirFoto(arq){
+  var MAX = 2560, fonte = null, urlTmp = "";
+  try {
+    if (window.createImageBitmap){
+      try { fonte = await createImageBitmap(arq, { imageOrientation:"from-image", resizeWidth:MAX, resizeQuality:"high" }); }
+      catch(e1){
+        try { fonte = await createImageBitmap(arq); } catch(e2){ fonte = null; }
+      }
+    }
+    if (!fonte){
+      urlTmp = URL.createObjectURL(arq);
+      fonte = await new Promise(function(res, rej){
+        var img = new Image();
+        img.onload = function(){ res(img); };
+        img.onerror = rej;
+        img.src = urlTmp;
+      });
+    }
+    var d = dimsImg(fonte);
+    if (!d.w) throw new Error("foto vazia");
+    var escala = Math.min(1, MAX / Math.max(d.w, d.h));
+    var c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(d.w * escala));
+    c.height = Math.max(1, Math.round(d.h * escala));
+    var ctx = c.getContext("2d");
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(fonte, 0, 0, c.width, c.height);
+    return c;
+  } finally {
+    if (fonte && fonte.close){ try { fonte.close(); } catch(e){} }
+    if (fonte && fonte.tagName === "IMG") fonte.src = "";
+    if (urlTmp) URL.revokeObjectURL(urlTmp);
+  }
+}
+function urlMiniatura(canvas){
+  return new Promise(function(res){
+    var escala = Math.min(1, 360 / Math.max(canvas.width, canvas.height));
+    var c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(canvas.width * escala));
+    c.height = Math.max(1, Math.round(canvas.height * escala));
+    c.getContext("2d").drawImage(canvas, 0, 0, c.width, c.height);
+    function pronto(url){ c.width = 0; c.height = 0; res(url); }
+    if (c.toBlob) c.toBlob(function(b){
+      pronto(b ? URL.createObjectURL(b) : c.toDataURL("image/jpeg", 0.72));
+    }, "image/jpeg", 0.72);
+    else pronto(c.toDataURL("image/jpeg", 0.72));
+  });
+}
 function novaFoto(img, url, nome, exemplo){
   return { img:img, url:url, nome:nome, exemplo:!!exemplo,
     mancheteOn:true, categoria:"TERESÓPOLIS", manchete: exemplo ? "Manchete de exemplo da TV Cidade" : "",
@@ -1063,44 +1160,55 @@ function carregarExemplo(){
     if (e.key === "Enter" || e.key === " "){ e.preventDefault(); $(par[1]).click(); }
   });
 });
-$("inputFotos").addEventListener("change", function(e){
+var carregandoFotos = false;
+$("inputFotos").addEventListener("change", async function(e){
   var arquivos = Array.from(e.target.files || []);
   e.target.value = "";
-  if (!arquivos.length) return;
-  /* foto nova = publicação nova: os downloads gerados antes fecham,
-     para não confundir com os da matéria anterior */
+  if (!arquivos.length || carregandoFotos) return;
   if (typeof gerados !== "undefined" && gerados.length) fecharResultadosFotos();
   var herdar = null;
   if (fotos.length === 1 && fotos[0].exemplo){
     var ex = fotos[0];
-    /* manchete/fontes digitadas antes da foto (ou recuperadas do
-       rascunho) não se perdem ao enviar a foto */
     if ((ex.manchete.trim() && ex.manchete.trim() !== "Manchete de exemplo da TV Cidade") ||
         ex.fonteNoticia.trim() || ex.fonteImagens.trim() || ex.categoria.trim() !== "TERESÓPOLIS")
       herdar = ex;
     fotos = [];
   }
-  nivelMini = 1920; /* foto nova: tenta guardar o rascunho na maior qualidade */
+  nivelMini = 1600;
   var vagas = 5 - fotos.length;
   if (vagas <= 0){ toast("Limite de 5 fotos. Remova uma para trocar."); return; }
   if (arquivos.length > vagas) toast("Entraram " + vagas + " foto(s) — o limite é 5 por matéria.");
-  arquivos.slice(0, vagas).forEach(function(arq){
-    var url = URL.createObjectURL(arq), img = new Image();
-    img.onload = function(){
-      var nova = novaFoto(img, url, arq.name, false);
-      if (herdar){
-        nova.mancheteOn = herdar.mancheteOn; nova.categoria = herdar.categoria;
-        nova.manchete = herdar.manchete; nova.fonteNoticia = herdar.fonteNoticia;
-        nova.fonteImagens = herdar.fonteImagens; nova.pos = herdar.pos;
-        herdar = null;
-      }
-      fotos.push(nova);
-      sel = fotos.length - 1;
-      atualizarTudo();
-    };
-    img.onerror = function(){ toast("Não consegui abrir uma das fotos."); };
-    img.src = url;
-  });
+  arquivos = arquivos.slice(0, vagas);
+  /* uma foto por vez, reduzindo e liberando o original antes da próxima:
+     a tela continua respondendo mesmo com 5 fotos pesadas de câmera */
+  carregandoFotos = true;
+  var rotulo = $("btnUploadTopo"), textoOriginal = rotulo.textContent;
+  rotulo.classList.add("upload-travado");
+  try {
+    for (var i = 0; i < arquivos.length; i++){
+      rotulo.textContent = "Carregando foto " + (i+1) + " de " + arquivos.length + "…";
+      await respirar();
+      try {
+        var reduzida = await reduzirFoto(arquivos[i]);
+        var thumb = await urlMiniatura(reduzida);
+        var nova = novaFoto(reduzida, thumb, arquivos[i].name, false);
+        if (herdar){
+          nova.mancheteOn = herdar.mancheteOn; nova.categoria = herdar.categoria;
+          nova.manchete = herdar.manchete; nova.fonteNoticia = herdar.fonteNoticia;
+          nova.fonteImagens = herdar.fonteImagens; nova.pos = herdar.pos;
+          herdar = null;
+        }
+        fotos.push(nova);
+        sel = fotos.length - 1;
+        atualizarTudo();
+      } catch(err){ toast("Não consegui abrir uma das fotos."); }
+      await respirar();
+    }
+  } finally {
+    carregandoFotos = false;
+    rotulo.classList.remove("upload-travado");
+    rotulo.textContent = textoOriginal;
+  }
 });
 
 function renderThumbs(){
@@ -1128,7 +1236,7 @@ function renderThumbs(){
         ev.stopPropagation();
         var a = b.getAttribute("data-a");
         if (a === "rem"){
-          fotos.splice(i,1);
+          liberarFoto(fotos.splice(i,1)[0]);
           sel = Math.max(0, Math.min(sel, fotos.length-1));
           if (!fotos.length) carregarExemplo();
         } else {
@@ -1284,8 +1392,11 @@ function canvasParaBlob(canvas){
       try { entregar(dataUrlParaBlob(canvas.toDataURL("image/jpeg", 0.92))); }
       catch(e){ if (!pronto){ pronto = true; rej(e); } }
     }
-    /* se o toBlob travar neste aparelho, não fica rodando para sempre */
-    setTimeout(function(){ if (!pronto) viaDataUrl(); }, 8000);
+    /* se o toBlob travar neste aparelho, desiste desta imagem (sem o
+       toDataURL síncrono que congelava a tela) e as outras continuam */
+    setTimeout(function(){
+      if (!pronto){ pronto = true; rej(new Error("tempo esgotado gerando a imagem")); }
+    }, 20000);
     try {
       canvas.toBlob(function(blob){ if (blob) entregar(blob); else viaDataUrl(); }, "image/jpeg", 0.92);
     } catch(e){ viaDataUrl(); }
@@ -1293,7 +1404,7 @@ function canvasParaBlob(canvas){
 }
 $("btnGerar").addEventListener("click", async function(){
   if (!fotos.length){ toast("Envie pelo menos uma foto."); return; }
-  if (fotos.some(function(f){ return !f.img || !f.img.naturalWidth; })){
+  if (fotos.some(function(f){ return !dimsImg(f.img).w; })){
     toast("A foto ainda está carregando — tente de novo em um instante."); return;
   }
   var btn = $("btnGerar");
@@ -1312,34 +1423,36 @@ $("btnGerar").addEventListener("click", async function(){
   gerados = [];
   $("resultados").innerHTML = "";
   $("saida").hidden = true;
+  var falhas = 0;
+  var c = document.createElement("canvas");
   try {
     for (var i = 0; i < trabalhos.length; i++){
       btn.textContent = "Gerando " + (i+1) + " de " + trabalhos.length + "…";
-      /* respira entre uma imagem e outra para a tela não congelar */
-      await new Promise(function(r){ setTimeout(r, 40); });
-      var t = trabalhos[i], c = document.createElement("canvas");
-      if (t.foto) renderArte(c, t.foto, t.fmt); else renderEncerramento(c, t.fmt);
-      var blob = await canvasParaBlob(c);
-      gerados.push({ blob:blob, url:URL.createObjectURL(blob), nome:t.nome });
+      await respirar(); /* a tela respira entre uma imagem e outra */
+      var t = trabalhos[i];
+      try {
+        if (t.foto) renderArte(c, t.foto, t.fmt); else renderEncerramento(c, t.fmt);
+        var blob = await canvasParaBlob(c);
+        gerados.push({ blob:blob, url:URL.createObjectURL(blob), nome:t.nome });
+      } catch(err){ falhas++; /* uma imagem ruim não derruba o carrossel */ }
+      await respirar();
     }
-    mostrarResultados();
-    if (!emIframe){
-      btn.textContent = "Salvando na galeria…";
-      baixarLista(gerados, $("statusFotos"), null);
-    } else {
-      confirmarFotos("✓ Projeto pronto",
-        gerados.length + " imagem(ns) gerada(s). Toque em Salvar todas para guardar no telefone, ou escolha WhatsApp / Instagram.");
-    }
-    $("saida").scrollIntoView({ behavior:"smooth", block:"nearest" });
-  } catch(e){
     if (gerados.length){
       mostrarResultados();
-      if (!emIframe) baixarLista(gerados, $("statusFotos"), null);
-      toastLongo("Uma imagem falhou, mas " + gerados.length + " ficou(aram) pronta(s) abaixo.");
+      if (!emIframe){
+        btn.textContent = "Salvando na galeria…";
+        baixarLista(gerados, $("statusFotos"), null);
+      } else {
+        confirmarFotos("✓ Projeto pronto",
+          gerados.length + " imagem(ns) gerada(s). Toque em Salvar todas para guardar no telefone, ou escolha WhatsApp / Instagram.");
+      }
+      if (falhas) toastLongo(falhas + " imagem(ns) falhou(aram), mas " + gerados.length + " ficou(aram) pronta(s) abaixo.");
+      $("saida").scrollIntoView({ behavior:"smooth", block:"nearest" });
     } else {
       toastLongo("Não consegui gerar as imagens neste aparelho. Tente com menos fotos ou só o formato Feed.");
     }
   } finally {
+    c.width = 0; c.height = 0; /* libera a memória do canvas de geração */
     btn.disabled = false; btn.textContent = "Gerar e salvar";
   }
 });
@@ -1538,7 +1651,7 @@ $("btnVoltarFoto").addEventListener("click", function(){
 });
 $("btnNovaFoto").addEventListener("click", function(){
   fecharResultadosFotos();
-  fotos.forEach(function(f){ if (!f.exemplo) URL.revokeObjectURL(f.url); });
+  fotos.forEach(liberarFoto);
   fotos = []; sel = 0;
   formato = "feed"; previewFmt = "feed";
   $("formatos").querySelectorAll("button").forEach(function(o){
@@ -1562,8 +1675,18 @@ var vCarregado = false, vUrl = "", vGerando = false, vPreparando = false, vCance
 var vRecorder = null, vChunks = [], vMime = "", vExt = "mp4", vSemAudio = false;
 var vSaidaBlob = null, vSaidaUrl = "", vSaidaNome = "";
 var vArquivo = null;         /* arquivo bruto, para decodificar o áudio original */
+var vBytesCache = null;
+async function lerBytesArquivo(arq){
+  if (vBytesCache && vBytesCache.arq === arq) return vBytesCache.buf;
+  var buf = await arq.arrayBuffer();
+  vBytesCache = { arq:arq, buf:buf };
+  return buf;
+}
 var vBlobPronto = null;      /* MP4 pronto do caminho WebCodecs */
 var vModoWC = false, vWc = null, vWcIndisponivel = false, vErroGeracao = "";
+var vQualidade = 1080;       /* 1080 padrão; 720 = alternativa mais leve */
+var vOffline = false;        /* geração quadro a quadro (seek), não tempo real */
+var vSaidaDim = "", vAvisoQualidade = "";
 var vFormatoCompativel = true; /* H.264+AAC: roda no WhatsApp */
 var emIframe = true; try { emIframe = window.self !== window.top; } catch(e){}
 var vWakeLock = null, vLoopAtivo = false, vScrub = false;
@@ -1720,7 +1843,7 @@ $("vInput").addEventListener("change", function(e){
   var arq = (e.target.files || [])[0];
   e.target.value = "";
   if (!arq || vGerando) return;
-  vArquivo = arq; vWcIndisponivel = false;
+  vArquivo = arq; vWcIndisponivel = false; vBytesCache = null;
   if (vUrl) URL.revokeObjectURL(vUrl);
   vUrl = URL.createObjectURL(arq);
   vCarregado = false;
@@ -1740,7 +1863,7 @@ vEl.addEventListener("loadedmetadata", function(){
   vCarregado = true;
   var nome = $("vInfo").dataset.nome || "vídeo";
   $("vInfo").innerHTML = "<strong></strong><br>Duração " + fmtTempo(vEl.duration) +
-    " · original " + vEl.videoWidth + "×" + vEl.videoHeight + " · saída vertical 1080×1920";
+    " · original " + vEl.videoWidth + "×" + vEl.videoHeight + " · saída vertical 9:16 a 30 fps";
   $("vInfo").querySelector("strong").textContent = nome;
   $("vBtnTrocar").textContent = "Trocar vídeo";
   $("vBtnGerar").disabled = false;
@@ -1766,7 +1889,7 @@ vEl.addEventListener("play", function(){ $("vBtnPlay").textContent = "❚❚"; i
 vEl.addEventListener("pause", function(){ if (!vGerando) $("vBtnPlay").textContent = "▶"; });
 vEl.addEventListener("ended", function(){
   $("vBtnPlay").textContent = "▶";
-  if (vGerando){
+  if (vGerando && !vOffline){
     desenharQuadroVideo($("vPreview").getContext("2d"), 1080, 1920, vEl.currentTime);
     atualizarProgressoVideo();
     setTimeout(pararGravacao, 250);
@@ -1842,7 +1965,20 @@ ligarGestosPrevia($("vPreview"), {
   aoToque: function(){ if (!vCarregado && !vGerando) abrirSeletorVideo(); }
 });
 
-/* geração no aparelho: canvas 1080×1920 + MediaRecorder + áudio original */
+$("vQualidades").querySelectorAll("button").forEach(function(b){
+  b.addEventListener("click", function(){
+    if (vGerando || vPreparando) return;
+    vQualidade = Number(b.getAttribute("data-q")) || 1080;
+    $("vQualidades").querySelectorAll("button").forEach(function(o){
+      o.setAttribute("aria-pressed", String(o === b));
+    });
+    toast(vQualidade === 720
+      ? "Qualidade 720×1280: mais leve e rápida, continua lisa a 30 fps."
+      : "Qualidade 1080×1920: padrão, mais nítida.");
+  });
+});
+
+/* geração no aparelho: quadro a quadro offline (WebCodecs) + áudio original */
 function escolherMimeVideo(){
   /* Só H.264 + AAC roda no WhatsApp. O "video/mp4" puro do Chrome
      Android sai com áudio Opus (ou vídeo VP9) dentro do MP4: no
@@ -1868,6 +2004,108 @@ function atualizarProgressoVideo(){
   $("vPct").textContent = pct + "% · " + fmtTempo(vEl.currentTime) + " de " + fmtTempo(dur);
   $("vRestante").textContent = dur > 0 ? "faltam ~" + fmtTempo(Math.max(0, dur - vEl.currentTime)) : "";
   if (vGerando) $("vBtnGerar").textContent = "Gerando vídeo… " + pct + "%";
+}
+function atualizarProgressoQuadros(feitos, total, dur, inicioMs){
+  var pct = total > 0 ? Math.min(100, Math.round(feitos / total * 100)) : 0;
+  $("vBarra").style.width = pct + "%";
+  $("vPct").textContent = pct + "% · quadro " + feitos + " de " + total +
+    " · " + fmtTempo(feitos / 30) + " de " + fmtTempo(dur);
+  var restante = feitos > 5
+    ? (performance.now() - inicioMs) / feitos * (total - feitos) / 1000 : 0;
+  $("vRestante").textContent = restante > 0 ? "faltam ~" + fmtTempo(restante) + " de geração" : "";
+  if (vGerando) $("vBtnGerar").textContent = "Gerando vídeo… " + pct + "%";
+}
+/* Avança o vídeo fonte até o instante exato do quadro e só volta quando
+   esse quadro está apresentado. É o coração da correção: nada toca em
+   tempo real, nenhum quadro é pulado por engasgo do aparelho. */
+function buscarQuadroOffline(t){
+  return new Promise(function(res){
+    var feito = false;
+    function fim(){
+      if (feito) return; feito = true;
+      vEl.removeEventListener("seeked", aoSeek);
+      res();
+    }
+    function aoSeek(){
+      if (vEl.requestVideoFrameCallback){
+        try { vEl.requestVideoFrameCallback(function(){ fim(); }); }
+        catch(e){ fim(); return; }
+        setTimeout(fim, 120); /* se o aviso de quadro não vier, segue */
+      } else {
+        requestAnimationFrame(function(){ requestAnimationFrame(fim); });
+      }
+    }
+    if (Math.abs(vEl.currentTime - t) < 0.0005 && vEl.readyState >= 2){ aoSeek(); return; }
+    vEl.addEventListener("seeked", aoSeek);
+    try { vEl.currentTime = t; } catch(e){ fim(); return; }
+    setTimeout(fim, 4000); /* um seek travado nunca trava a geração inteira */
+  });
+}
+/* Espera o codificador esvaziar em vez de descartar quadro (era o descarte
+   por fila cheia que derrubava a saída para ~3,5 fps num PC bom). */
+function esperarFilaEncoder(enc, maximo){
+  return new Promise(function(res){
+    function checar(){
+      if (!enc || enc.encodeQueueSize <= maximo || vCancelado){ res(); return; }
+      setTimeout(checar, 5);
+    }
+    checar();
+  });
+}
+/* Manchete/degradê e marca d'água são iguais em todos os quadros: desenha
+   uma vez só e reaproveita. Redesenhar texto com sombra a cada quadro era
+   metade do custo que fazia a geração em tempo real perder quadros. */
+function criarCacheOverlay(W, H){
+  var escala = W / 1080;
+  var texto = document.createElement("canvas");
+  texto.width = W; texto.height = Math.ceil(H * 0.60);
+  var tc = texto.getContext("2d");
+  tc.save(); tc.scale(escala, escala); tc.translate(0, -1920 * 0.40);
+  desenharTexto(tc, 1080, 1920, vState, "story");
+  tc.restore();
+  var topo = document.createElement("canvas");
+  topo.width = Math.ceil(360 * escala); topo.height = Math.ceil(360 * escala);
+  var pc = topo.getContext("2d");
+  pc.save(); pc.scale(escala, escala);
+  desenharTarjaAnimada(pc, 9999, duracaoVideo()); /* estado final: só a logo */
+  pc.restore();
+  return { texto:texto, topo:topo, escala:escala };
+}
+function desenharQuadroOffline(ctx, W, H, t, cache, fonte, rotacao){
+  ctx.fillStyle = "#16233f"; ctx.fillRect(0, 0, W, H);
+  fonte = fonte || vEl;
+  var fw = fonte.displayWidth || fonte.videoWidth || fonte.width || 0;
+  var fh = fonte.displayHeight || fonte.videoHeight || fonte.height || 0;
+  if (fw && fh){
+    var troca = rotacao === 90 || rotacao === 270;
+    var ew = troca ? fh : fw, eh = troca ? fw : fh;
+    var escala = Math.max(W / ew, H / eh) * vState.zoom;
+    var dw = ew * escala, dh = eh * escala;
+    var x = (W - dw) / 2 + vState.ox * W, y = (H - dh) / 2 + vState.oy * H;
+    x = Math.min(0, Math.max(W - dw, x)); y = Math.min(0, Math.max(H - dh, y));
+    if (!rotacao){
+      ctx.drawImage(fonte, x, y, dw, dh);
+    } else {
+      /* vídeo de celular guardado deitado com rotação no arquivo: o
+         quadro decodificado vem deitado e gira aqui, igual ao player */
+      ctx.save();
+      ctx.translate(x + dw / 2, y + dh / 2);
+      ctx.rotate(rotacao * Math.PI / 180);
+      if (troca) ctx.drawImage(fonte, -dh / 2, -dw / 2, dh, dw);
+      else ctx.drawImage(fonte, -dw / 2, -dh / 2, dw, dh);
+      ctx.restore();
+    }
+  }
+  ctx.drawImage(cache.texto, 0, Math.round(H * 0.40));
+  var dur = duracaoVideo();
+  var recolheEm = (dur > 0 && dur < 11.6) ? Math.max(2.0, dur - 1.6) : 10.5;
+  if (t < recolheEm + 0.6){
+    ctx.save(); ctx.scale(cache.escala, cache.escala);
+    desenharTarjaAnimada(ctx, t, dur);
+    ctx.restore();
+  } else {
+    ctx.drawImage(cache.topo, 0, 0);
+  }
 }
 function pedirWakeLock(){
   if (navigator.wakeLock && navigator.wakeLock.request)
@@ -1901,7 +2139,8 @@ function finalizarGeracao(){
   $("vBtnUploadTopo").classList.remove("upload-travado");
   $("vBtnTrocar").classList.remove("upload-travado");
   var c = $("vPreview"); c.width = 540; c.height = 960;
-  vEl.muted = false; vModoWC = false;
+  vEl.muted = false; vModoWC = false; vOffline = false; vBytesCache = null;
+  try { if (vCarregado) vEl.currentTime = 0; } catch(e){}
   if (vErroGeracao){
     var msgErro = vErroGeracao; vErroGeracao = "";
     toastLongo(msgErro);
@@ -1926,7 +2165,9 @@ function finalizarGeracao(){
   vSaidaNome = "tv-cidade-" + slugManchete() + "." + vExt;
   $("vSaida").src = vSaidaUrl;
   $("vNomeArq").textContent = vSaidaNome + " · " + (blob.size/1048576).toFixed(1).replace(".", ",") + " MB";
-  var nota = "MP4 padrão (H.264 + AAC): roda no WhatsApp, no Instagram e no Facebook. O arquivo sai limpo, só com a arte da TV Cidade.";
+  var nota = (vSaidaDim ? "Vídeo " + vSaidaDim + " a 30 fps constantes, gerado quadro a quadro. " : "") +
+    "MP4 padrão (H.264 + AAC): roda no WhatsApp, no Instagram e no Facebook. O arquivo sai limpo, só com a arte da TV Cidade.";
+  if (vAvisoQualidade) nota += " " + vAvisoQualidade;
   if (!vFormatoCompativel) nota = "Atenção: este aparelho gerou num formato que o WhatsApp pode não reproduzir (o vídeo fica parado). Salve na galeria e publique no Instagram/Facebook, ou gere de novo no Chrome atualizado.";
   var audioOk = !vSemAudio && vAudioPico > 0.02;
   if (vSemAudio) nota += " Atenção: o navegador não entregou a trilha de áudio original — este arquivo saiu SEM SOM. Gere de novo no Chrome atualizado.";
@@ -1978,7 +2219,9 @@ function iniciarUiGeracao(){
   $("vBtnUploadTopo").classList.add("upload-travado");
   $("vBtnTrocar").classList.add("upload-travado");
   pedirWakeLock();
-  atualizarProgressoVideo();
+  $("vBarra").style.width = "0%";
+  $("vPct").textContent = "0% · preparando os quadros…";
+  $("vRestante").textContent = "";
   $("vProgresso").scrollIntoView({ behavior:"smooth", block:"nearest" });
 }
 function voltarAoInicio(){
@@ -2012,33 +2255,310 @@ async function finalizarWC(){
   } catch(e){
     if (!vCancelado && !vErroGeracao){
       vErroGeracao = "A geração em MP4 falhou neste aparelho (" + (e && e.name ? e.name : "erro") + "). Toque em Gerar vídeo de novo.";
-      vWcIndisponivel = true;
     }
   }
   vWc = null;
   finalizarGeracao();
 }
+async function escolherCodecVideo(W, H, bitrate){
+  var codecs = ["avc1.64002a", "avc1.4d402a", "avc1.42002a"]; /* High/Main/Baseline 4.2 */
+  var aceleracoes = ["prefer-hardware", "no-preference", "prefer-software"];
+  for (var i = 0; i < codecs.length; i++){
+    for (var j = 0; j < aceleracoes.length; j++){
+      try {
+        var sup = await VideoEncoder.isConfigSupported({
+          codec:codecs[i], width:W, height:H, bitrate:bitrate, framerate:30,
+          avc:{ format:"avc" }, hardwareAcceleration:aceleracoes[j] });
+        if (sup && sup.supported) return { codec:codecs[i], hw:aceleracoes[j] };
+      } catch(e){}
+    }
+  }
+  return null;
+}
+/* Trilha AAC original aproveitada sem recodificar: lê as amostras de áudio
+   direto do MP4/MOV bruto (caixas moov/stbl) e entrega ao muxador. Além de
+   mais rápido e sem perda, mantém a geração quadro a quadro mesmo onde o
+   navegador não codifica AAC — antes, isso derrubava tudo para o caminho
+   em tempo real. Qualquer dúvida na leitura devolve null e o caminho de
+   decodificar+codificar assume. */
+async function extrairAudioAAC(arq){
+  try {
+    var buf = await lerBytesArquivo(arq);
+    var dv = new DataView(buf), u8 = new Uint8Array(buf);
+    function caixas(inicio, fim){
+      var lista = [], pos = inicio;
+      while (pos + 8 <= fim){
+        var tam = dv.getUint32(pos);
+        var tipo = String.fromCharCode(u8[pos+4], u8[pos+5], u8[pos+6], u8[pos+7]);
+        var cab = 8;
+        if (tam === 1){ tam = Number(dv.getBigUint64(pos + 8)); cab = 16; }
+        else if (tam === 0) tam = fim - pos;
+        if (tam < cab || pos + tam > fim) break;
+        lista.push({ tipo:tipo, inicio:pos + cab, fim:pos + tam });
+        pos += tam;
+      }
+      return lista;
+    }
+    function achar(lista, tipo){
+      for (var i = 0; i < lista.length; i++) if (lista[i].tipo === tipo) return lista[i];
+      return null;
+    }
+    var moov = achar(caixas(0, buf.byteLength), "moov");
+    if (!moov) return null;
+    var traks = caixas(moov.inicio, moov.fim).filter(function(c){ return c.tipo === "trak"; });
+    for (var ti = 0; ti < traks.length; ti++){
+      var mdia = achar(caixas(traks[ti].inicio, traks[ti].fim), "mdia");
+      if (!mdia) continue;
+      var partes = caixas(mdia.inicio, mdia.fim);
+      var hdlr = achar(partes, "hdlr"), mdhd = achar(partes, "mdhd"), minf = achar(partes, "minf");
+      if (!hdlr || !mdhd || !minf) continue;
+      var handler = String.fromCharCode(u8[hdlr.inicio+8], u8[hdlr.inicio+9], u8[hdlr.inicio+10], u8[hdlr.inicio+11]);
+      if (handler !== "soun") continue;
+      var versao = u8[mdhd.inicio];
+      var timescale = dv.getUint32(mdhd.inicio + (versao === 1 ? 20 : 12));
+      var stbl = achar(caixas(minf.inicio, minf.fim), "stbl");
+      if (!stbl) continue;
+      var tabelas = caixas(stbl.inicio, stbl.fim);
+      var stsd = achar(tabelas, "stsd"), stsz = achar(tabelas, "stsz"),
+          stsc = achar(tabelas, "stsc"), stts = achar(tabelas, "stts"),
+          stco = achar(tabelas, "stco") || achar(tabelas, "co64");
+      if (!stsd || !stsz || !stsc || !stts || !stco) return null;
+      var entrada = caixas(stsd.inicio + 8, stsd.fim)[0];
+      if (!entrada || entrada.tipo !== "mp4a") return null;
+      var canais = dv.getUint16(entrada.inicio + 16);
+      var taxa = dv.getUint32(entrada.inicio + 24) >>> 16;
+      if (canais < 1 || canais > 2) return null;
+      if ([96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000].indexOf(taxa) < 0) return null;
+      if (!timescale) timescale = taxa;
+      var tamFixo = dv.getUint32(stsz.inicio + 4);
+      var qtd = dv.getUint32(stsz.inicio + 8);
+      if (!qtd || qtd > 2000000) return null;
+      var tamanhos = [];
+      for (var i = 0; i < qtd; i++)
+        tamanhos.push(tamFixo || dv.getUint32(stsz.inicio + 12 + i * 4));
+      var chunks = [], qtdChunks = dv.getUint32(stco.inicio + 4);
+      var largo = stco.tipo === "co64";
+      for (var c = 0; c < qtdChunks; c++)
+        chunks.push(largo ? Number(dv.getBigUint64(stco.inicio + 8 + c * 8))
+                          : dv.getUint32(stco.inicio + 8 + c * 4));
+      var regras = [], qtdRegras = dv.getUint32(stsc.inicio + 4);
+      for (var r = 0; r < qtdRegras; r++)
+        regras.push({ primeiro:dv.getUint32(stsc.inicio + 8 + r * 12),
+                      porChunk:dv.getUint32(stsc.inicio + 12 + r * 12) });
+      var deltas = [], qtdStts = dv.getUint32(stts.inicio + 4);
+      for (var d = 0; d < qtdStts && deltas.length < qtd; d++){
+        var repete = dv.getUint32(stts.inicio + 8 + d * 8);
+        var delta = dv.getUint32(stts.inicio + 12 + d * 8);
+        for (var k = 0; k < repete && deltas.length < qtd; k++) deltas.push(delta);
+      }
+      if (deltas.length !== qtd) return null;
+      var amostras = [], idx = 0, tempo = 0;
+      for (var ci = 0; ci < chunks.length && idx < qtd; ci++){
+        var porChunk = 0;
+        for (var ri = 0; ri < regras.length; ri++)
+          if (regras[ri].primeiro <= ci + 1) porChunk = regras[ri].porChunk;
+        if (!porChunk) return null;
+        var pos = chunks[ci];
+        for (var si = 0; si < porChunk && idx < qtd; si++, idx++){
+          var tam = tamanhos[idx];
+          if (!tam || pos + tam > buf.byteLength) return null;
+          amostras.push({ dados:u8.subarray(pos, pos + tam),
+            timestamp:Math.round(tempo / timescale * 1000000),
+            duracao:Math.round(deltas[idx] / timescale * 1000000) });
+          pos += tam; tempo += deltas[idx];
+        }
+      }
+      if (idx !== qtd) return null;
+      return { canais:canais, taxa:taxa, amostras:amostras };
+    }
+    return null;
+  } catch(e){ return null; }
+}
+/* Demux do vídeo bruto AVC (MP4/MOV) para decodificar em sequência com
+   VideoDecoder: cada quadro é decodificado uma vez, na ordem, sem seek.
+   Seek quadro a quadro funciona, mas o navegador redecodifica desde o
+   quadro-chave a cada seek — num vídeo de 55s isso vira minutos. Aqui o
+   custo é o de tocar o vídeo uma vez, só que sem relógio: se o aparelho
+   engasgar, a fila espera e nenhum quadro se perde. Formato que não der
+   para demuxar (HEVC, WebM, MP4 fragmentado) devolve null e a geração
+   cai para o seek quadro a quadro, que continua correto. */
+async function extrairVideoCodificado(arq){
+  if (!window.VideoDecoder || !window.EncodedVideoChunk || !arq) return null;
+  try {
+    var buf = await lerBytesArquivo(arq);
+    var dv = new DataView(buf), u8 = new Uint8Array(buf);
+    function caixas(inicio, fim){
+      var lista = [], pos = inicio;
+      while (pos + 8 <= fim){
+        var tam = dv.getUint32(pos);
+        var tipo = String.fromCharCode(u8[pos+4], u8[pos+5], u8[pos+6], u8[pos+7]);
+        var cab = 8;
+        if (tam === 1){ tam = Number(dv.getBigUint64(pos + 8)); cab = 16; }
+        else if (tam === 0) tam = fim - pos;
+        if (tam < cab || pos + tam > fim) break;
+        lista.push({ tipo:tipo, inicio:pos + cab, fim:pos + tam });
+        pos += tam;
+      }
+      return lista;
+    }
+    function achar(lista, tipo){
+      for (var i = 0; i < lista.length; i++) if (lista[i].tipo === tipo) return lista[i];
+      return null;
+    }
+    var moov = achar(caixas(0, buf.byteLength), "moov");
+    if (!moov) return null;
+    var traks = caixas(moov.inicio, moov.fim).filter(function(c){ return c.tipo === "trak"; });
+    for (var ti = 0; ti < traks.length; ti++){
+      var trakPartes = caixas(traks[ti].inicio, traks[ti].fim);
+      var mdia = achar(trakPartes, "mdia");
+      if (!mdia) continue;
+      var partes = caixas(mdia.inicio, mdia.fim);
+      var hdlr = achar(partes, "hdlr"), mdhd = achar(partes, "mdhd"), minf = achar(partes, "minf");
+      if (!hdlr || !mdhd || !minf) continue;
+      var handler = String.fromCharCode(u8[hdlr.inicio+8], u8[hdlr.inicio+9], u8[hdlr.inicio+10], u8[hdlr.inicio+11]);
+      if (handler !== "vide") continue;
+      var versao = u8[mdhd.inicio];
+      var timescale = dv.getUint32(mdhd.inicio + (versao === 1 ? 20 : 12));
+      if (!timescale) return null;
+      /* rotação guardada no tkhd (vídeo de celular deitado) */
+      var rotacao = 0, tkhd = achar(trakPartes, "tkhd");
+      if (tkhd){
+        var mOff = tkhd.inicio + (u8[tkhd.inicio] === 1 ? 52 : 40);
+        if (mOff + 36 <= tkhd.fim){
+          var ma = Math.round(dv.getInt32(mOff) / 65536);
+          var mb = Math.round(dv.getInt32(mOff + 4) / 65536);
+          if (ma === 0 && mb === 1) rotacao = 90;
+          else if (ma === -1) rotacao = 180;
+          else if (ma === 0 && mb === -1) rotacao = 270;
+        }
+      }
+      var stbl = achar(caixas(minf.inicio, minf.fim), "stbl");
+      if (!stbl) return null;
+      var tabelas = caixas(stbl.inicio, stbl.fim);
+      var stsd = achar(tabelas, "stsd"), stsz = achar(tabelas, "stsz"),
+          stsc = achar(tabelas, "stsc"), stts = achar(tabelas, "stts"),
+          stco = achar(tabelas, "stco") || achar(tabelas, "co64"),
+          ctts = achar(tabelas, "ctts"), stss = achar(tabelas, "stss");
+      if (!stsd || !stsz || !stsc || !stts || !stco) return null;
+      var entrada = caixas(stsd.inicio + 8, stsd.fim)[0];
+      if (!entrada || (entrada.tipo !== "avc1" && entrada.tipo !== "avc3")) return null;
+      var largura = dv.getUint16(entrada.inicio + 24);
+      var altura = dv.getUint16(entrada.inicio + 26);
+      var avcC = achar(caixas(entrada.inicio + 78, entrada.fim), "avcC");
+      if (!avcC || avcC.fim - avcC.inicio < 4) return null;
+      var descricao = u8.slice(avcC.inicio, avcC.fim);
+      function hex2(b){ return b.toString(16).padStart(2, "0"); }
+      var codec = "avc1." + hex2(descricao[1]) + hex2(descricao[2]) + hex2(descricao[3]);
+      var tamFixo = dv.getUint32(stsz.inicio + 4);
+      var qtd = dv.getUint32(stsz.inicio + 8);
+      if (!qtd || qtd > 500000) return null;
+      var tamanhos = [];
+      for (var i = 0; i < qtd; i++)
+        tamanhos.push(tamFixo || dv.getUint32(stsz.inicio + 12 + i * 4));
+      var chunks = [], qtdChunks = dv.getUint32(stco.inicio + 4);
+      var largo = stco.tipo === "co64";
+      for (var c = 0; c < qtdChunks; c++)
+        chunks.push(largo ? Number(dv.getBigUint64(stco.inicio + 8 + c * 8))
+                          : dv.getUint32(stco.inicio + 8 + c * 4));
+      var regras = [], qtdRegras = dv.getUint32(stsc.inicio + 4);
+      for (var r = 0; r < qtdRegras; r++)
+        regras.push({ primeiro:dv.getUint32(stsc.inicio + 8 + r * 12),
+                      porChunk:dv.getUint32(stsc.inicio + 12 + r * 12) });
+      var deltas = [], qtdStts = dv.getUint32(stts.inicio + 4);
+      for (var d = 0; d < qtdStts && deltas.length < qtd; d++){
+        var repete = dv.getUint32(stts.inicio + 8 + d * 8);
+        var delta = dv.getUint32(stts.inicio + 12 + d * 8);
+        for (var k = 0; k < repete && deltas.length < qtd; k++) deltas.push(delta);
+      }
+      if (deltas.length !== qtd) return null;
+      var offsetsComp = new Array(qtd).fill(0);
+      if (ctts){
+        var versaoCtts = u8[ctts.inicio], idxC = 0;
+        var qtdCtts = dv.getUint32(ctts.inicio + 4);
+        for (var e = 0; e < qtdCtts && idxC < qtd; e++){
+          var repC = dv.getUint32(ctts.inicio + 8 + e * 8);
+          var offC = versaoCtts === 1 ? dv.getInt32(ctts.inicio + 12 + e * 8)
+                                      : dv.getUint32(ctts.inicio + 12 + e * 8);
+          for (var m = 0; m < repC && idxC < qtd; m++) offsetsComp[idxC++] = offC;
+        }
+      }
+      var sincronos = null;
+      if (stss){
+        sincronos = {};
+        var qtdStss = dv.getUint32(stss.inicio + 4);
+        for (var si2 = 0; si2 < qtdStss; si2++)
+          sincronos[dv.getUint32(stss.inicio + 8 + si2 * 4) - 1] = 1;
+      }
+      var amostras = [], idx = 0, tempo = 0, menorPts = Infinity;
+      for (var ci = 0; ci < chunks.length && idx < qtd; ci++){
+        var porChunk = 0;
+        for (var ri = 0; ri < regras.length; ri++)
+          if (regras[ri].primeiro <= ci + 1) porChunk = regras[ri].porChunk;
+        if (!porChunk) return null;
+        var pos = chunks[ci];
+        for (var sj = 0; sj < porChunk && idx < qtd; sj++, idx++){
+          var tam = tamanhos[idx];
+          if (!tam || pos + tam > buf.byteLength) return null;
+          var pts = tempo + offsetsComp[idx];
+          if (pts < menorPts) menorPts = pts;
+          amostras.push({ dados:u8.subarray(pos, pos + tam), pts:pts,
+            duracao:deltas[idx], chave:sincronos ? !!sincronos[idx] : idx === 0 });
+          pos += tam; tempo += deltas[idx];
+        }
+      }
+      if (idx !== qtd) return null;
+      amostras.forEach(function(a){
+        a.timestamp = Math.round((a.pts - menorPts) / timescale * 1000000);
+        a.duracaoUs = Math.round(a.duracao / timescale * 1000000);
+        delete a.pts; delete a.duracao;
+      });
+      /* sem hardwareAcceleration: pedir "prefer-hardware" fazia o
+         isConfigSupported recusar em aparelho sem GPU de vídeo, mesmo
+         com decodificador por software disponível */
+      var config = { codec:codec, description:descricao,
+        codedWidth:largura || undefined, codedHeight:altura || undefined };
+      try {
+        var sup = await VideoDecoder.isConfigSupported(config);
+        if (!sup || !sup.supported) return null;
+      } catch(e){ return null; }
+      return { config:config, rotacao:rotacao, amostras:amostras };
+    }
+    return null;
+  } catch(e){ return null; }
+}
 async function gerarVideoWebCodecs(){
   if (!window.VideoEncoder || !window.VideoFrame || !window.Mp4Muxer) return false;
-  var c = $("vPreview"), codecVideo = null;
-  var codecs = ["avc1.64002a", "avc1.4d402a", "avc1.42002a"]; /* High/Main/Baseline 4.2 */
-  for (var i = 0; i < codecs.length && !codecVideo; i++){
-    try {
-      var sup = await VideoEncoder.isConfigSupported({
-        codec:codecs[i], width:1080, height:1920, bitrate:6000000, framerate:30,
-        avc:{ format:"avc" }, hardwareAcceleration:"prefer-hardware" });
-      if (sup && sup.supported) codecVideo = codecs[i];
-    } catch(e){}
+  var dur = duracaoVideo();
+  if (!(dur > 0)) return false;
+  /* 1080×1920 é o padrão; se este aparelho não codifica nesse tamanho,
+     cai sozinho para 720×1280 (e avisa) em vez de travar ou sair picotado */
+  var pedidos = vQualidade === 720
+    ? [{ W:720, H:1280, bitrate:3500000 }]
+    : [{ W:1080, H:1920, bitrate:6000000 }, { W:720, H:1280, bitrate:3500000 }];
+  var escolha = null;
+  for (var p = 0; p < pedidos.length && !escolha; p++){
+    var codec = await escolherCodecVideo(pedidos[p].W, pedidos[p].H, pedidos[p].bitrate);
+    if (codec) escolha = { W:pedidos[p].W, H:pedidos[p].H, bitrate:pedidos[p].bitrate,
+      codec:codec.codec, hw:codec.hw };
   }
-  if (!codecVideo) return false;
+  if (!escolha) return false;
+  var W = escolha.W, H = escolha.H;
+  vSaidaDim = W + "×" + H;
+  vAvisoQualidade = (vQualidade === 1080 && W === 720)
+    ? "Aviso: este aparelho não codifica 1080×1920 aqui dentro, então o vídeo saiu em 720×1280 (mais leve) — continua liso a 30 fps e roda no WhatsApp."
+    : "";
 
   /* áudio original decodificado do arquivo bruto (AAC na saída) */
   var temAudio = videoTemAudio(), audioBuffer = null, canais = 2, taxa = 48000;
-  if (temAudio){
+  var audioOriginal = null;
+  if (temAudio && vArquivo) audioOriginal = await extrairAudioAAC(vArquivo);
+  if (audioOriginal){
+    canais = audioOriginal.canais; taxa = audioOriginal.taxa; vAudioPico = 0.1;
+  } else if (temAudio){
     if (!window.AudioEncoder || !window.AudioData || !vArquivo) return false;
     $("vBtnGerar").textContent = "Preparando o áudio…";
     try {
-      var bytes = await vArquivo.arrayBuffer();
+      var bytes = await lerBytesArquivo(vArquivo);
       var CtxDec = window.OfflineAudioContext || window.webkitOfflineAudioContext;
       audioBuffer = await new CtxDec(2, 48000, 48000).decodeAudioData(bytes);
     } catch(e){ return false; } /* reserva preserva o áudio, mesmo sem AAC */
@@ -2060,14 +2580,12 @@ async function gerarVideoWebCodecs(){
   vSemAudio = !temAudio; vCancelado = false; vChunks = [];
   vBlobPronto = null; vErroGeracao = "";
   vMime = "video/mp4"; vExt = "mp4"; vFormatoCompativel = true;
-  vEl.pause();
-  c.width = 1080; c.height = 1920;
-  desenharQuadroVideo(c.getContext("2d"), 1080, 1920, 0);
+  vEl.pause(); vEl.muted = true; /* o áudio já vai codificado; sem eco na sala */
 
   var target = new Mp4Muxer.ArrayBufferTarget();
   var muxer = new Mp4Muxer.Muxer({
     target: target,
-    video: { codec:"avc", width:1080, height:1920, frameRate:30 },
+    video: { codec:"avc", width:W, height:H, frameRate:30 },
     audio: temAudio ? { codec:"aac", numberOfChannels:canais, sampleRate:taxa } : undefined,
     fastStart: "in-memory", firstTimestampBehavior: "offset"
   });
@@ -2078,12 +2596,28 @@ async function gerarVideoWebCodecs(){
     error: function(e){ estado.erro = e; }
   });
   try {
+    /* latencyMode "quality": geração offline não tem pressa de tempo real.
+       O "realtime" antigo, somado a tocar o vídeo e descartar quadro com
+       a fila cheia, era a configuração que picotava a saída. */
     estado.videoEncoder.configure({
-      codec:codecVideo, width:1080, height:1920, bitrate:6000000, framerate:30,
-      avc:{ format:"avc" }, hardwareAcceleration:"prefer-hardware", latencyMode:"realtime" });
+      codec:escolha.codec, width:W, height:H, bitrate:escolha.bitrate, framerate:30,
+      avc:{ format:"avc" }, hardwareAcceleration:escolha.hw, latencyMode:"quality" });
   } catch(e){ vWc = null; vModoWC = false; return false; }
 
-  if (temAudio){
+  if (temAudio && audioOriginal){
+    try {
+      for (var a = 0; a < audioOriginal.amostras.length; a++){
+        var amostra = audioOriginal.amostras[a];
+        if (amostra.timestamp / 1000000 > dur + 0.5) break;
+        muxer.addAudioChunkRaw(amostra.dados, "key", amostra.timestamp, amostra.duracao);
+      }
+    } catch(e){
+      try { estado.videoEncoder.close(); } catch(e2){}
+      vWc = null; vModoWC = false;
+      return false;
+    }
+    audioOriginal = null;
+  } else if (temAudio){
     var encAudio = new AudioEncoder({
       output: function(chunk, meta){ try { muxer.addAudioChunk(chunk, meta); } catch(e){ estado.erro = e; } },
       error: function(e){ estado.erro = e; }
@@ -2092,7 +2626,7 @@ async function gerarVideoWebCodecs(){
       encAudio.configure({ codec:"mp4a.40.2", sampleRate:taxa, numberOfChannels:canais, bitrate:160000 });
       var dadosCanais = [];
       for (var ch = 0; ch < canais; ch++) dadosCanais.push(audioBuffer.getChannelData(ch));
-      var total = audioBuffer.length, bloco = 4096;
+      var total = Math.min(audioBuffer.length, Math.ceil(dur * taxa)), bloco = 4096;
       for (var inicio = 0; inicio < total; inicio += bloco){
         var qtd = Math.min(bloco, total - inicio);
         var dados = new Float32Array(canais * qtd);
@@ -2114,51 +2648,107 @@ async function gerarVideoWebCodecs(){
     }
     audioBuffer = null;
   }
+  var fonteDec = vArquivo ? await extrairVideoCodificado(vArquivo) : null;
   statusAudioGeracao(
-    temAudio ? "Áudio original: incluído em AAC ✓ — MP4 padrão, roda no WhatsApp."
-             : "Este vídeo não tem trilha de áudio — vai sair sem som.",
-    !temAudio);
+    (temAudio ? "Áudio original: incluído em AAC ✓ — MP4 padrão, roda no WhatsApp. "
+              : "Este vídeo não tem trilha de áudio — vai sair sem som. ") +
+    "Gerando " + vSaidaDim + " quadro a quadro a 30 fps: pode demorar mais que a duração, mas nenhum quadro se perde." +
+    (fonteDec ? "" : " Este formato de vídeo é avançado quadro a quadro e pode demorar mais.") +
+    (vAvisoQualidade ? " " + vAvisoQualidade : ""),
+    !temAudio || !!vAvisoQualidade);
 
   iniciarUiGeracao();
-  await voltarAoInicio();
-  if (vCancelado){ finalizarWC(); return true; }
-  desenharQuadroVideo(c.getContext("2d"), 1080, 1920, 0);
-  vEl.muted = true; /* o áudio já foi codificado; sem eco na sala */
-  try {
-    await vEl.play();
-  } catch(e){
-    vErroGeracao = "Não consegui reproduzir o vídeo para gerar (" + (e && e.name ? e.name : "erro") + "). Toque em Gerar vídeo de novo.";
-    pararGravacao();
-    return true;
+  vOffline = true;
+  var render = document.createElement("canvas");
+  render.width = W; render.height = H;
+  var ctx = render.getContext("2d", { alpha:false });
+  var previa = $("vPreview");
+  previa.width = 540; previa.height = 960;
+  var pctx = previa.getContext("2d");
+  var cache = criarCacheOverlay(W, H);
+  var totalQuadros = Math.max(1, Math.round(dur * 30));
+  var inicioMs = performance.now(), ultimoUi = 0;
+  atualizarProgressoQuadros(0, totalQuadros, dur, inicioMs);
+  var decodificador = null, filaFrames = [], fimDec = false, erroDec = null;
+  var quadroAtual = null, alimentacao = null;
+  if (fonteDec){
+    decodificador = new VideoDecoder({
+      output: function(f){ filaFrames.push(f); },
+      error: function(e){ erroDec = e; }
+    });
+    try { decodificador.configure(fonteDec.config); }
+    catch(e){ decodificador = null; fonteDec = null; }
   }
-  var ultimoTs = -1, quadros = 0;
-  (function loopWC(){
-    if (!vGerando || !vModoWC) return;
-    var ts = Math.round(vEl.currentTime * 1000000);
-    /* desenha/codifica a 30 fps; redesenhar a 60 fps só gastava o telefone */
-    if (ts <= ultimoTs + 25000 && !vEl.ended && !estado.erro){
-      requestAnimationFrame(loopWC);
-      return;
-    }
-    desenharQuadroVideo(c.getContext("2d"), 1080, 1920, vEl.currentTime);
-    atualizarProgressoVideo();
-    if (ts > ultimoTs + 25000 && estado.videoEncoder.encodeQueueSize <= 10 && !estado.erro){
+  if (decodificador){
+    alimentacao = (async function(){
       try {
-        var frame = new VideoFrame(c, { timestamp:ts, duration:33333 });
-        estado.videoEncoder.encode(frame, { keyFrame: quadros % 60 === 0 });
-        frame.close();
-        ultimoTs = ts; quadros++;
-      } catch(e){ estado.erro = e; }
+        for (var a = 0; a < fonteDec.amostras.length; a++){
+          if (vCancelado || erroDec) break;
+          while ((decodificador.decodeQueueSize > 5 || filaFrames.length > 10) &&
+                 !vCancelado && !erroDec)
+            await new Promise(function(r){ setTimeout(r, 5); });
+          if (vCancelado || erroDec) break;
+          var amostra = fonteDec.amostras[a];
+          decodificador.decode(new EncodedVideoChunk({
+            type: amostra.chave ? "key" : "delta",
+            timestamp: amostra.timestamp, duration: amostra.duracaoUs,
+            data: amostra.dados }));
+        }
+        if (!vCancelado && !erroDec) await decodificador.flush();
+      } catch(e){ erroDec = erroDec || e; }
+      fimDec = true;
+    })();
+  }
+  try {
+    for (var i = 0; i < totalQuadros; i++){
+      if (vCancelado || estado.erro) break;
+      if (decodificador){
+        var tUs = Math.round(i * 1000000 / 30);
+        while (!fimDec && !erroDec && !vCancelado &&
+               (filaFrames.length === 0 ||
+                filaFrames[filaFrames.length - 1].timestamp <= tUs))
+          await new Promise(function(r){ setTimeout(r, 2); });
+        if (erroDec) throw erroDec;
+        if (vCancelado) break;
+        while (filaFrames.length && filaFrames[0].timestamp <= tUs){
+          if (quadroAtual) quadroAtual.close();
+          quadroAtual = filaFrames.shift();
+        }
+        if (!quadroAtual && filaFrames.length) quadroAtual = filaFrames.shift();
+        if (!quadroAtual) break;
+        desenharQuadroOffline(ctx, W, H, i / 30, cache, quadroAtual, fonteDec.rotacao);
+      } else {
+        var t = Math.min(i / 30, Math.max(0, dur - 0.001));
+        await buscarQuadroOffline(t);
+        if (vCancelado || estado.erro) break;
+        desenharQuadroOffline(ctx, W, H, i / 30, cache);
+      }
+      await esperarFilaEncoder(estado.videoEncoder, 3);
+      if (vCancelado || estado.erro) break;
+      var frame = new VideoFrame(render, {
+        timestamp: Math.round(i * 1000000 / 30), duration: 33333 });
+      try {
+        estado.videoEncoder.encode(frame, { keyFrame: i % 60 === 0 });
+      } finally { frame.close(); }
+      if (i % 15 === 0 || i === totalQuadros - 1)
+        pctx.drawImage(render, 0, 0, 540, 960);
+      if (performance.now() - ultimoUi > 200 || i === totalQuadros - 1){
+        atualizarProgressoQuadros(i + 1, totalQuadros, dur, inicioMs);
+        ultimoUi = performance.now();
+      }
     }
-    if (estado.erro){
-      vErroGeracao = "A geração em MP4 falhou neste aparelho (" + (estado.erro.name || "erro") + "). Toque em Gerar vídeo de novo — se repetir, avise a equipe.";
-      vWcIndisponivel = true;
-      vEl.pause();
-      pararGravacao();
-      return;
-    }
-    if (!vEl.ended) requestAnimationFrame(loopWC);
-  })();
+  } catch(e){ estado.erro = estado.erro || e; }
+  if (alimentacao) await alimentacao;
+  if (quadroAtual){ try { quadroAtual.close(); } catch(e){} }
+  filaFrames.forEach(function(f){ try { f.close(); } catch(e){} });
+  if (decodificador){ try { decodificador.close(); } catch(e){} }
+  render.width = 0; render.height = 0;
+  cache.texto.width = 0; cache.topo.width = 0;
+  if (estado.erro && !vCancelado){
+    vErroGeracao = "A geração em MP4 falhou neste aparelho (" + (estado.erro.name || "erro") + "). Toque em Gerar vídeo de novo — se repetir, escolha 720×1280 acima.";
+  }
+  vOffline = false;
+  await finalizarWC();
   return true;
 }
 
@@ -2166,9 +2756,14 @@ async function gerarVideo(){
   if (!vCarregado){ toast("Envie o vídeo bruto primeiro."); return; }
   if (vGerando || vPreparando) return;
   vPreparando = true;
+  vSaidaDim = ""; vAvisoQualidade = "";
   $("vBtnGerar").disabled = true;
   $("vBtnGerar").textContent = "Preparando…";
   if (!vWcIndisponivel && await gerarVideoWebCodecs()) return;
+  /* sem WebCodecs neste navegador: alternativa 720×1280 (mais leve),
+     avisada na tela — nunca 1080 em tempo real picotando em silêncio */
+  vSaidaDim = "720×1280";
+  vAvisoQualidade = "Aviso: este navegador não oferece a geração quadro a quadro (WebCodecs), então o vídeo saiu em 720×1280, mais leve. Para 1080×1920 liso, abra o editor no Chrome atualizado.";
   $("vBtnGerar").textContent = "Preparando…";
   var c = $("vPreview");
   function desistir(msg){
@@ -2199,8 +2794,8 @@ async function gerarVideo(){
      WebAudio fica só como alternativa onde não há captureStream, e aí
      com resume() aguardado e estado conferido. */
   var stream;
-  c.width = 1080; c.height = 1920;
-  desenharQuadroVideo(c.getContext("2d"), 1080, 1920, 0);
+  c.width = 720; c.height = 1280;
+  desenharQuadroVideo(c.getContext("2d"), 720, 1280, 0);
   try {
     stream = c.captureStream(30);
   } catch(e){
@@ -2275,16 +2870,14 @@ async function gerarVideo(){
   }
   vSemAudio = !stream.getAudioTracks().length;
   statusAudioGeracao(
-    vSemAudio
-      ? "⚠ Este navegador não entregou o áudio original — o vídeo vai sair SEM SOM. Cancele e abra o editor no Chrome atualizado."
-      : "Áudio original: capturando…",
-    vSemAudio);
+    (vSemAudio
+      ? "⚠ Este navegador não entregou o áudio original — o vídeo vai sair SEM SOM. Cancele e abra o editor no Chrome atualizado. "
+      : "Áudio original: capturando… ") + vAvisoQualidade,
+    true);
 
   try {
-    /* 6 Mbps: qualidade de sobra para reel e arquivo bem menor que os
-       39 MB do teste — baixar e compartilhar no telefone fica viável */
     vRecorder = new MediaRecorder(stream, {
-      mimeType: vMime, videoBitsPerSecond: 6000000, audioBitsPerSecond: 160000
+      mimeType: vMime, videoBitsPerSecond: 3500000, audioBitsPerSecond: 160000
     });
   } catch(e){
     try { vRecorder = new MediaRecorder(stream, { mimeType: vMime }); }
@@ -2301,7 +2894,7 @@ async function gerarVideo(){
   iniciarUiGeracao();
   await voltarAoInicio();
   if (vCancelado){ finalizarGeracao(); return; }
-  desenharQuadroVideo(c.getContext("2d"), 1080, 1920, 0);
+  desenharQuadroVideo(c.getContext("2d"), 720, 1280, 0);
   vRecorder.start(500);
   try {
     await vEl.play();
@@ -2316,7 +2909,7 @@ async function gerarVideo(){
     if (!vGerando) return;
     if (!agora || agora - ultimoQuadro >= 33 || vEl.ended){
       ultimoQuadro = agora || 0;
-      desenharQuadroVideo(c.getContext("2d"), 1080, 1920, vEl.currentTime);
+      desenharQuadroVideo(c.getContext("2d"), 720, 1280, vEl.currentTime);
       atualizarProgressoVideo();
       if (vAnalisador && vAnaliseDados){
         vAnalisador.getByteTimeDomainData(vAnaliseDados);
@@ -2338,7 +2931,8 @@ $("vBtnCancelar").addEventListener("click", function(){
   if (!vGerando) return;
   vCancelado = true;
   vEl.pause();
-  pararGravacao();
+  if (vOffline) statusAudioGeracao("Cancelando a geração…", true);
+  else pararGravacao();
 });
 /* Salvar/enviar o vídeo, no fluxo simples que o Daniel já conhece:
    confirmação verde na mesma tela e botões por destino logo abaixo
