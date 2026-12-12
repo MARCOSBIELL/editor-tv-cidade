@@ -423,9 +423,10 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
     <div class="controles">
       <section class="card">
         <h2>1 · Vídeo bruto</h2>
-        <p class="ajuda">Escolha o vídeo da galeria do telefone. A montagem acontece aqui mesmo, neste aparelho — não precisa enviar o material para ninguém.</p>
+        <p class="ajuda">Escolha o vídeo da galeria do telefone. A montagem acontece aqui mesmo, neste aparelho — não precisa enviar o material para ninguém. Vídeo grande (4K ou arquivo pesado) é reduzido automaticamente para renderizar sem travar, igual à foto grande.</p>
         <input id="vInput" class="input-arquivo" type="file" accept="video/*" aria-label="Enviar vídeo bruto">
         <p class="v-info" id="vInfo">Nenhum vídeo escolhido ainda.</p>
+        <p class="aviso-render" id="vAvisoGrande" hidden></p>
         <div style="margin-top:14px"><label class="btn-sec" id="vBtnTrocar" for="vInput" tabindex="0" role="button">Escolher vídeo</label></div>
       </section>
 
@@ -465,7 +466,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>4 · Gerar vídeo</h2>
-        <p class="ajuda">Um toque gera o vídeo neste aparelho <strong>quadro a quadro, fora do tempo real</strong> (não é gravação da tela): mesmo se o aparelho engasgar, nenhum quadro se perde e o resultado sai liso, a <strong>30 fps constantes</strong>, com o áudio original, em <strong>MP4 padrão (H.264 + AAC)</strong> — roda no WhatsApp, no Instagram e no Facebook. Pode demorar mais que a duração do vídeo; é normal. Ao terminar, ele salva na galeria e os destinos aparecem logo abaixo.</p>
+        <p class="ajuda">Um toque gera o vídeo neste aparelho <strong>quadro a quadro, fora do tempo real</strong> (não é gravação da tela): mesmo se o aparelho engasgar, nenhum quadro se perde e o resultado sai liso, a <strong>30 fps constantes</strong>, com o áudio original, em <strong>MP4 padrão (H.264 + AAC)</strong> — roda no WhatsApp, no Instagram e no Facebook. Pode demorar mais que a duração do vídeo; é normal. Vídeo grande (4K/pesado) é reduzido automaticamente e o arquivo final sai com peso controlado para redes sociais. Ao terminar, ele salva na galeria e os destinos aparecem logo abaixo.</p>
         <div class="slider-linha">
           <div class="cab"><span>Qualidade do vídeo</span></div>
           <div class="formatos" id="vQualidades" style="grid-template-columns:1fr 1fr">
@@ -1685,6 +1686,8 @@ async function lerBytesArquivo(arq){
 var vBlobPronto = null;      /* MP4 pronto do caminho WebCodecs */
 var vModoWC = false, vWc = null, vWcIndisponivel = false, vErroGeracao = "";
 var vQualidade = 1080;       /* 1080 padrão; 720 = alternativa mais leve */
+var vVideoGrande = null;     /* análise de peso do vídeo bruto carregado */
+var vQualidadeAutomatica = false; /* 720 escolhido pelo editor p/ vídeo pesado */
 var vOffline = false;        /* geração quadro a quadro (seek), não tempo real */
 var vSaidaDim = "", vAvisoQualidade = "";
 var vFormatoCompativel = true; /* H.264+AAC: roda no WhatsApp */
@@ -1722,6 +1725,54 @@ function fmtTempo(s){
   return m + ":" + String(seg).padStart(2,"0");
 }
 function duracaoVideo(){ return (vCarregado && isFinite(vEl.duration)) ? vEl.duration : 0; }
+
+/* Vídeo pesado, igual à foto grande: 4K, bitrate alto ou arquivo grande
+   não entra inteiro na renderização. A saída é no máximo 1080×1920 — e
+   720×1280 quando é muito pesado ou longo — com bitrate controlado para
+   redes sociais, filas de quadros limitadas pelo tamanho da fonte e o
+   arquivo bruto liberado em blocos durante a geração. */
+function fmtMB(bytes){
+  return (bytes/1048576).toFixed(bytes >= 10485760 ? 0 : 1).replace(".", ",") + " MB";
+}
+function analisarPesoVideo(){
+  var bytes = vArquivo ? vArquivo.size : 0, dur = duracaoVideo();
+  var w = vEl.videoWidth || 0, h = vEl.videoHeight || 0, area = w * h;
+  var mbps = dur > 0 ? bytes * 8 / dur / 1000000 : 0;
+  var grande = bytes > 80*1048576 || area > 1080*1920 ||
+    Math.max(w, h) > 1920 || mbps > 30;
+  var muitoPesado = grande && (area >= 3200*1800 || Math.max(w, h) >= 3200 ||
+    bytes > 200*1048576 || mbps > 60 || dur > 120);
+  return { grande:grande, muitoPesado:muitoPesado, bytes:bytes, mbps:mbps,
+    w:w, h:h, dur:dur };
+}
+function definirQualidadeVideo(q, automatica){
+  vQualidade = q; vQualidadeAutomatica = !!automatica;
+  $("vQualidades").querySelectorAll("button").forEach(function(o){
+    o.setAttribute("aria-pressed", String(Number(o.getAttribute("data-q")) === q));
+  });
+}
+function aplicarPesoVideo(){
+  vVideoGrande = analisarPesoVideo();
+  var aviso = $("vAvisoGrande"), a = vVideoGrande;
+  var original = "Original " + a.w + "×" + a.h +
+    (a.bytes ? " (" + fmtMB(a.bytes) + ")" : "") + ". ";
+  if (a.muitoPesado){
+    definirQualidadeVideo(720, true);
+    aviso.textContent = "Vídeo grande detectado — reduzido para renderizar sem travar. " +
+      original + "Vai gerar em 720×1280, quadro a quadro a 30 fps, com o áudio original. " +
+      "Se preferir 1080×1920, toque na qualidade no passo 4 (pode demorar e pesar mais).";
+    aviso.hidden = false;
+  } else if (a.grande){
+    if (vQualidadeAutomatica && vQualidade === 720) definirQualidadeVideo(1080, true);
+    aviso.textContent = "Vídeo grande detectado — reduzido para renderizar sem travar. " +
+      original + "A geração usa no máximo 1080×1920, quadro a quadro a 30 fps, " +
+      "com o áudio original e peso final controlado para redes sociais.";
+    aviso.hidden = false;
+  } else {
+    if (vQualidadeAutomatica && vQualidade === 720) definirQualidadeVideo(1080, true);
+    aviso.hidden = true; aviso.textContent = "";
+  }
+}
 
 /* Tarja radar aprovada: barra fina azul desce em 0,5s, radar pulsa atrás
    dela depois de descer e até recolher, fica 10s, recolhe em 0,6s e a
@@ -1786,7 +1837,11 @@ function desenharQuadroVideo(ctx, W, H, t){
     var dw = vEl.videoWidth*escala, dh = vEl.videoHeight*escala;
     var x = (LW-dw)/2 + vState.ox*LW, y = (LH-dh)/2 + vState.oy*LH;
     x = Math.min(0, Math.max(LW-dw, x)); y = Math.min(0, Math.max(LH-dh, y));
-    ctx.drawImage(vEl, x, y, dw, dh);
+    /* vídeo grande (4K): desenha só o recorte visível, já reduzido ao
+       tamanho da prévia — não escala o quadro inteiro a cada desenho */
+    if (dw >= LW && dh >= LH)
+      ctx.drawImage(vEl, -x/escala, -y/escala, LW/escala, LH/escala, 0, 0, LW, LH);
+    else ctx.drawImage(vEl, x, y, dw, dh);
   } else {
     var g = ctx.createLinearGradient(0, 0, 0, LH);
     g.addColorStop(0, "#2653b8"); g.addColorStop(1, "#12275c");
@@ -1843,7 +1898,8 @@ $("vInput").addEventListener("change", function(e){
   var arq = (e.target.files || [])[0];
   e.target.value = "";
   if (!arq || vGerando) return;
-  vArquivo = arq; vWcIndisponivel = false; vBytesCache = null;
+  vArquivo = arq; vWcIndisponivel = false; vBytesCache = null; vVideoGrande = null;
+  $("vAvisoGrande").hidden = true; $("vAvisoGrande").textContent = "";
   if (vUrl) URL.revokeObjectURL(vUrl);
   vUrl = URL.createObjectURL(arq);
   vCarregado = false;
@@ -1863,7 +1919,10 @@ vEl.addEventListener("loadedmetadata", function(){
   vCarregado = true;
   var nome = $("vInfo").dataset.nome || "vídeo";
   $("vInfo").innerHTML = "<strong></strong><br>Duração " + fmtTempo(vEl.duration) +
-    " · original " + vEl.videoWidth + "×" + vEl.videoHeight + " · saída vertical 9:16 a 30 fps";
+    " · original " + vEl.videoWidth + "×" + vEl.videoHeight +
+    (vArquivo ? " · " + fmtMB(vArquivo.size) : "") +
+    " · saída vertical 9:16 a 30 fps";
+  aplicarPesoVideo();
   $("vInfo").querySelector("strong").textContent = nome;
   $("vBtnTrocar").textContent = "Trocar vídeo";
   $("vBtnGerar").disabled = false;
@@ -1872,7 +1931,9 @@ vEl.addEventListener("loadedmetadata", function(){
   $("vChipSemVideo").hidden = true;
   $("vBtnContinuar").hidden = false;
   desenharVideoPreview();
-  toast("Vídeo carregado. Role para baixo para preencher a manchete e gerar.");
+  toast(vVideoGrande && vVideoGrande.grande
+    ? "Vídeo grande detectado — reduzido para renderizar sem travar."
+    : "Vídeo carregado. Role para baixo para preencher a manchete e gerar.");
 });
 vEl.addEventListener("error", function(){
   if (!vUrl) return;
@@ -1968,10 +2029,7 @@ ligarGestosPrevia($("vPreview"), {
 $("vQualidades").querySelectorAll("button").forEach(function(b){
   b.addEventListener("click", function(){
     if (vGerando || vPreparando) return;
-    vQualidade = Number(b.getAttribute("data-q")) || 1080;
-    $("vQualidades").querySelectorAll("button").forEach(function(o){
-      o.setAttribute("aria-pressed", String(o === b));
-    });
+    definirQualidadeVideo(Number(b.getAttribute("data-q")) || 1080, false);
     toast(vQualidade === 720
       ? "Qualidade 720×1280: mais leve e rápida, continua lisa a 30 fps."
       : "Qualidade 1080×1920: padrão, mais nítida.");
@@ -2084,7 +2142,11 @@ function desenharQuadroOffline(ctx, W, H, t, cache, fonte, rotacao){
     var x = (W - dw) / 2 + vState.ox * W, y = (H - dh) / 2 + vState.oy * H;
     x = Math.min(0, Math.max(W - dw, x)); y = Math.min(0, Math.max(H - dh, y));
     if (!rotacao){
-      ctx.drawImage(fonte, x, y, dw, dh);
+      /* fonte grande (4K): só o recorte visível entra, já reduzido ao
+         tamanho de saída — o quadro inteiro nunca é escalado à toa */
+      if (dw >= W && dh >= H)
+        ctx.drawImage(fonte, -x/escala, -y/escala, W/escala, H/escala, 0, 0, W, H);
+      else ctx.drawImage(fonte, x, y, dw, dh);
     } else {
       /* vídeo de celular guardado deitado com rotação no arquivo: o
          quadro decodificado vem deitado e gira aqui, igual ao player */
@@ -2168,6 +2230,8 @@ function finalizarGeracao(){
   var nota = (vSaidaDim ? "Vídeo " + vSaidaDim + " a 30 fps constantes, gerado quadro a quadro. " : "") +
     "MP4 padrão (H.264 + AAC): roda no WhatsApp, no Instagram e no Facebook. O arquivo sai limpo, só com a arte da TV Cidade.";
   if (vAvisoQualidade) nota += " " + vAvisoQualidade;
+  if (vVideoGrande && vVideoGrande.grande)
+    nota += " Vídeo grande detectado — reduzido para renderizar sem travar.";
   if (!vFormatoCompativel) nota = "Atenção: este aparelho gerou num formato que o WhatsApp pode não reproduzir (o vídeo fica parado). Salve na galeria e publique no Instagram/Facebook, ou gere de novo no Chrome atualizado.";
   var audioOk = !vSemAudio && vAudioPico > 0.02;
   if (vSemAudio) nota += " Atenção: o navegador não entregou a trilha de áudio original — este arquivo saiu SEM SOM. Gere de novo no Chrome atualizado.";
@@ -2512,14 +2576,21 @@ async function extrairVideoCodificado(arq){
         a.duracaoUs = Math.round(a.duracao / timescale * 1000000);
         delete a.pts; delete a.duracao;
       });
-      /* sem hardwareAcceleration: pedir "prefer-hardware" fazia o
-         isConfigSupported recusar em aparelho sem GPU de vídeo, mesmo
-         com decodificador por software disponível */
       var config = { codec:codec, description:descricao,
         codedWidth:largura || undefined, codedHeight:altura || undefined };
       try {
-        var sup = await VideoDecoder.isConfigSupported(config);
-        if (!sup || !sup.supported) return null;
+        /* 4K por software pesa demais: prefere o decodificador de
+           hardware quando o aparelho oferece um; sem ele, vale o
+           padrão (pedir hardware sem conferir recusava aparelho sem
+           GPU de vídeo mesmo com decodificador por software) */
+        var configHW = Object.assign({}, config,
+          { hardwareAcceleration:"prefer-hardware" });
+        var supHW = await VideoDecoder.isConfigSupported(configHW);
+        if (supHW && supHW.supported) config = configHW;
+        else {
+          var sup = await VideoDecoder.isConfigSupported(config);
+          if (!sup || !sup.supported) return null;
+        }
       } catch(e){ return null; }
       return { config:config, rotacao:rotacao, amostras:amostras };
     }
@@ -2532,9 +2603,11 @@ async function gerarVideoWebCodecs(){
   if (!(dur > 0)) return false;
   /* 1080×1920 é o padrão; se este aparelho não codifica nesse tamanho,
      cai sozinho para 720×1280 (e avisa) em vez de travar ou sair picotado */
+  /* teto de bitrate pensado para redes sociais — mesmo que a fonte seja
+     4K com bitrate altíssimo, a saída fica em ~8 Mbps (1080) / ~5 Mbps (720) */
   var pedidos = vQualidade === 720
-    ? [{ W:720, H:1280, bitrate:3500000 }]
-    : [{ W:1080, H:1920, bitrate:6000000 }, { W:720, H:1280, bitrate:3500000 }];
+    ? [{ W:720, H:1280, bitrate:5000000 }]
+    : [{ W:1080, H:1920, bitrate:8000000 }, { W:720, H:1280, bitrate:5000000 }];
   var escolha = null;
   for (var p = 0; p < pedidos.length && !escolha; p++){
     var codec = await escolherCodecVideo(pedidos[p].W, pedidos[p].H, pedidos[p].bitrate);
@@ -2649,10 +2722,14 @@ async function gerarVideoWebCodecs(){
     audioBuffer = null;
   }
   var fonteDec = vArquivo ? await extrairVideoCodificado(vArquivo) : null;
+  vBytesCache = null; /* solta o arquivo bruto inteiro: daqui em diante só
+    vivem as amostras ainda não decodificadas, liberadas bloco a bloco */
   statusAudioGeracao(
     (temAudio ? "Áudio original: incluído em AAC ✓ — MP4 padrão, roda no WhatsApp. "
               : "Este vídeo não tem trilha de áudio — vai sair sem som. ") +
     "Gerando " + vSaidaDim + " quadro a quadro a 30 fps: pode demorar mais que a duração, mas nenhum quadro se perde." +
+    (vVideoGrande && vVideoGrande.grande
+      ? " Vídeo grande detectado — reduzido para renderizar sem travar (saída " + vSaidaDim + ")." : "") +
     (fonteDec ? "" : " Este formato de vídeo é avançado quadro a quadro e pode demorar mais.") +
     (vAvisoQualidade ? " " + vAvisoQualidade : ""),
     !temAudio || !!vAvisoQualidade);
@@ -2670,6 +2747,12 @@ async function gerarVideoWebCodecs(){
   var inicioMs = performance.now(), ultimoUi = 0;
   atualizarProgressoQuadros(0, totalQuadros, dur, inicioMs);
   var decodificador = null, filaFrames = [], fimDec = false, erroDec = null;
+  /* orçamento de memória da decodificação: quadro 4K ocupa ~33 MB, então
+     a fila encolhe conforme a fonte cresce (1080 mantém a fila de antes) */
+  var pixelsFonte = (vEl.videoWidth || W) * (vEl.videoHeight || H);
+  var maxFramesFila = Math.max(2, Math.min(10,
+    Math.floor(96*1048576 / (pixelsFonte * 4))));
+  var maxDecodeFila = Math.max(2, Math.min(5, maxFramesFila));
   var quadroAtual = null, alimentacao = null;
   if (fonteDec){
     decodificador = new VideoDecoder({
@@ -2684,7 +2767,8 @@ async function gerarVideoWebCodecs(){
       try {
         for (var a = 0; a < fonteDec.amostras.length; a++){
           if (vCancelado || erroDec) break;
-          while ((decodificador.decodeQueueSize > 5 || filaFrames.length > 10) &&
+          while ((decodificador.decodeQueueSize > maxDecodeFila ||
+                  filaFrames.length > maxFramesFila) &&
                  !vCancelado && !erroDec)
             await new Promise(function(r){ setTimeout(r, 5); });
           if (vCancelado || erroDec) break;
@@ -2693,6 +2777,9 @@ async function gerarVideoWebCodecs(){
             type: amostra.chave ? "key" : "delta",
             timestamp: amostra.timestamp, duration: amostra.duracaoUs,
             data: amostra.dados }));
+          amostra.dados = null; /* trecho do bruto já entregue: libera */
+          if (a % 60 === 59) /* processa em blocos, sem prender a tela */
+            await new Promise(function(r){ setTimeout(r, 0); });
         }
         if (!vCancelado && !erroDec) await decodificador.flush();
       } catch(e){ erroDec = erroDec || e; }
@@ -2739,6 +2826,7 @@ async function gerarVideoWebCodecs(){
     }
   } catch(e){ estado.erro = estado.erro || e; }
   if (alimentacao) await alimentacao;
+  if (fonteDec){ fonteDec.amostras.length = 0; fonteDec = null; }
   if (quadroAtual){ try { quadroAtual.close(); } catch(e){} }
   filaFrames.forEach(function(f){ try { f.close(); } catch(e){} });
   if (decodificador){ try { decodificador.close(); } catch(e){} }
@@ -2872,7 +2960,9 @@ async function gerarVideo(){
   statusAudioGeracao(
     (vSemAudio
       ? "⚠ Este navegador não entregou o áudio original — o vídeo vai sair SEM SOM. Cancele e abra o editor no Chrome atualizado. "
-      : "Áudio original: capturando… ") + vAvisoQualidade,
+      : "Áudio original: capturando… ") + vAvisoQualidade +
+    (vVideoGrande && vVideoGrande.grande
+      ? " Vídeo grande detectado — reduzido para renderizar sem travar (saída 720×1280)." : ""),
     true);
 
   try {
@@ -3042,7 +3132,8 @@ $("vVoltar").addEventListener("click", function(){
 });
 $("vNova").addEventListener("click", function(){
   fecharResultadoVideo();
-  vArquivo = null; vCarregado = false; vWcIndisponivel = false;
+  vArquivo = null; vCarregado = false; vWcIndisponivel = false; vVideoGrande = null;
+  $("vAvisoGrande").hidden = true; $("vAvisoGrande").textContent = "";
   vEl.pause();
   vEl.removeAttribute("src");
   try { vEl.load(); } catch(e){}
