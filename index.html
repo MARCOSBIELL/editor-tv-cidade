@@ -840,12 +840,14 @@ function desenharTexto(ctx, W, H, foto, fmt){
   if ((foto.fonteImagens||"").trim()) fontes.push("IMAGENS: " + foto.fonteImagens.trim().toUpperCase());
   if (!manchete && !categoria && !fontes.length) return;
 
-  var margem = 56, maxW = W - margem*2;
+  /* margens laterais generosas, padrão G1: o texto não encosta nas bordas */
+  var margem = 72, maxW = W - margem*2;
   var base = H - (fmt === "story" ? 230 : 64) - foto.pos*4.2; /* pos 0..100 sobe até 420px */
 
   /* mede de baixo para cima: fontes, manchete, etiqueta */
   var fonteH = fontes.length ? fontes.length*38 + 14 : 0;
-  var tamanho = 74, linhas = [];
+  /* manchete grande mas com respiro (~3 linhas), um pouco menor que antes */
+  var tamanho = 64, linhas = [];
   if (manchete){
     while (tamanho > 40){
       ctx.font = "800 " + tamanho + "px Inter, sans-serif";
@@ -854,10 +856,10 @@ function desenharTexto(ctx, W, H, foto, fmt){
       tamanho -= 6;
     }
   }
-  var linhaH = tamanho * 1.12;
+  var linhaH = tamanho * 1.18; /* entrelinha confortável */
   var mancheteH = linhas.length ? linhas.length*linhaH : 0;
-  var pillH = categoria ? 58 : 0;
-  var pillGap = categoria && manchete ? 22 : 0;
+  var pillH = categoria ? 52 : 0; /* etiqueta proporcional à manchete menor */
+  var pillGap = categoria && manchete ? 20 : 0;
 
   var y = base - fonteH; /* base da manchete */
 
@@ -894,16 +896,16 @@ function desenharTexto(ctx, W, H, foto, fmt){
     ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   }
   if (categoria){
-    ctx.font = "800 32px Inter, sans-serif";
+    ctx.font = "800 29px Inter, sans-serif";
     var tw = ctx.measureText(categoria).width;
-    var pw = tw + 46, py = y - mancheteH - pillGap - pillH;
+    var pw = tw + 40, py = y - mancheteH - pillGap - pillH;
     ctx.fillStyle = VERMELHO;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(margem, py, pw, pillH, pillH/2);
     else ctx.rect(margem, py, pw, pillH);
     ctx.fill();
     ctx.fillStyle = "#ffffff"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-    ctx.fillText(categoria, margem + 23, py + pillH/2 + 1);
+    ctx.fillText(categoria, margem + 20, py + pillH/2 + 1);
   }
 }
 
