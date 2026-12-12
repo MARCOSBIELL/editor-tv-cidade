@@ -304,7 +304,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
     <div class="controles">
       <section class="card">
         <h2>1 · Fotos da matéria</h2>
-        <p class="ajuda">A Foto 1 é a capa do carrossel. Use as setas para mudar a ordem e toque numa foto para editar. Foto grande de câmera é reduzida automaticamente ao entrar — não trava a geração.</p>
+        <p class="ajuda">A Foto 1 é a capa do carrossel — só ela leva tarja, etiqueta vermelha, manchete e logo. Da Foto 2 em diante, a foto sai limpa de texto — sem etiqueta, manchete nem degradê, só com a logo discreta no canto superior. Use as setas para mudar a ordem e toque numa foto para editar o enquadramento. Foto grande de câmera é reduzida automaticamente ao entrar — não trava a geração.</p>
         <input id="inputFotos" class="input-arquivo" type="file" accept="image/*" multiple aria-label="Enviar fotos">
         <div class="thumbs" id="thumbs"></div>
       </section>
@@ -312,7 +312,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
       <section class="card">
         <h2>2 · Manchete e etiqueta</h2>
         <p class="ajuda" id="editandoQual">Editando a Foto 1 (capa).</p>
-        <div class="linha-switch">
+        <div class="linha-switch" id="linhaMancheteOn">
           <div class="txt">Mostrar manchete<small>Desligue para foto limpa, só com a tarja e a logo</small></div>
           <label class="switch"><input type="checkbox" id="fMancheteOn" checked aria-label="Mostrar manchete"><i></i></label>
         </div>
@@ -332,7 +332,6 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
               <input id="fFonteImagens" type="text" maxlength="60" placeholder="Ex.: Divulgação / PMERJ" autocomplete="off">
             </label>
           </div>
-          <button class="btn-sec" id="btnAplicarTodas" type="button">Aplicar etiqueta e fontes a todas as fotos</button>
         </div>
       </section>
 
@@ -909,15 +908,36 @@ function desenharTexto(ctx, W, H, foto, fmt){
   }
 }
 
-function renderArte(canvas, foto, fmt, escala){
+/* Logo discreta (marca d'água) das fotos que não são a capa: pequena,
+   no canto superior direito, sem nenhum texto junto. */
+function desenharLogoMarca(ctx, W){
+  if (!(logo.complete && logo.naturalWidth)) return;
+  var d = 118, margem = 36;
+  ctx.save();
+  ctx.globalAlpha = 0.92;
+  ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 14; ctx.shadowOffsetY = 3;
+  ctx.drawImage(logo, W - margem - d, margem, d, d);
+  ctx.restore();
+}
+
+/* Regra do carrossel: só a PRIMEIRA foto (capa) leva tarja, etiqueta
+   vermelha, manchete, fontes e degradê. Da segunda em diante (capa=false),
+   foto LIMPA de texto — nada escrito por cima, mesmo que haja texto
+   digitado nela — só a logo discreta no canto superior.
+   Vale para feed e story, na prévia e na geração. */
+function renderArte(canvas, foto, fmt, escala, capa){
   var f = FORMATOS[fmt];
   escala = escala || 1;
   canvas.width = Math.round(f.w * escala); canvas.height = Math.round(f.h * escala);
   var ctx = canvas.getContext("2d");
   ctx.save(); ctx.scale(escala, escala);
   desenharFoto(ctx, f.w, f.h, foto);
-  desenharTexto(ctx, f.w, f.h, foto, fmt);
-  desenharTarja(ctx, f.w);
+  if (capa !== false){
+    desenharTexto(ctx, f.w, f.h, foto, fmt);
+    desenharTarja(ctx, f.w);
+  } else {
+    desenharLogoMarca(ctx, f.w);
+  }
   ctx.restore();
 }
 
@@ -966,8 +986,8 @@ function desenhar(){
   c.dataset.fmt = fmt;
   /* prévia em metade da resolução: desenhar 1080×1920 a cada movimento do
      dedo travava a tela em telefone fraco; a arte gerada continua cheia */
-  renderArte(c, atual(), fmt, 0.5);
-  if ($("fSegura").checked){
+  renderArte(c, atual(), fmt, 0.5, sel === 0);
+  if (sel === 0 && $("fSegura").checked){ /* moldura-guia só na capa; foto limpa aparece limpa na prévia */
     var ctx = c.getContext("2d"), W = FORMATOS[fmt].w, H = FORMATOS[fmt].h;
     var topo = fmt === "story" ? 250 : 56, base = fmt === "story" ? 340 : 56;
     ctx.save(); ctx.scale(0.5, 0.5);
@@ -982,7 +1002,7 @@ function desenhar(){
     ctx.fillText(rot, W-50, topo+37);
     ctx.restore();
   }
-  $("chipFormato").textContent = FORMATOS[fmt].nome;
+  $("chipFormato").textContent = FORMATOS[fmt].nome + (sel === 0 ? " · capa com tarja" : " · foto limpa, só a logo");
   $("segPreview").hidden = formato !== "both";
   var f = atual();
   $("chipExemplo").hidden = !(f && f.exemplo);
@@ -1265,11 +1285,16 @@ function renderThumbs(){
 /* ================= campos ================= */
 function sincronizarCampos(){
   var f = atual();
+  var capa = sel === 0;
   $("editandoQual").textContent = f
-    ? "Editando a Foto " + (sel+1) + (sel === 0 ? " (capa)." : ".") + (f.exemplo ? " Esta é a foto de exemplo — envie as suas para começar." : "")
+    ? (capa
+        ? "Editando a Foto 1 (capa) — só ela leva tarja, etiqueta e manchete." + (f.exemplo ? " Esta é a foto de exemplo — envie as suas para começar." : "")
+        : "Editando a Foto " + (sel+1) + ". No carrossel, só a capa (Foto 1) leva texto: esta foto sai limpa de texto, sem tarja, etiqueta, manchete nem degradê — só a logo discreta no canto superior. Ajuste só o enquadramento dela.")
     : "Envie uma foto para editar.";
   $("fMancheteOn").checked = f ? f.mancheteOn : true;
-  $("camposManchete").hidden = f ? !f.mancheteOn : false;
+  $("linhaMancheteOn").hidden = !capa;
+  $("camposManchete").hidden = !capa || (f ? !f.mancheteOn : false);
+  $("fPosManchete").disabled = !capa;
   $("fCategoria").value = f ? f.categoria : "";
   $("fManchete").value = f ? f.manchete : "";
   $("fFonteNoticia").value = f ? f.fonteNoticia : "";
@@ -1312,14 +1337,6 @@ $("fSegura").addEventListener("change", function(){ desenhar(); agendarSalvarRas
 $("btnCentralizar").addEventListener("click", function(){
   var f = atual(); if (!f) return;
   f.ox = 0; f.oy = 0; f.zoom = 1; sincronizarSliders(); desenhar(); agendarSalvarRascunho();
-});
-$("btnAplicarTodas").addEventListener("click", function(){
-  var f = atual(); if (!f) return;
-  fotos.forEach(function(o){
-    o.categoria = f.categoria; o.fonteNoticia = f.fonteNoticia; o.fonteImagens = f.fonteImagens;
-  });
-  toast("Etiqueta e fontes aplicadas a todas as fotos.");
-  desenhar(); agendarSalvarRascunho();
 });
 PRESETS.forEach(function(p){
   var b = document.createElement("button");
@@ -1426,7 +1443,7 @@ $("btnGerar").addEventListener("click", async function(){
   var trabalhos = [];
   fmts.forEach(function(fmt){
     fotos.forEach(function(f, i){
-      trabalhos.push({ foto:f, fmt:fmt, nome:"tv-cidade-" + String(i+1).padStart(2,"0") + "-" + fmt + ".jpg" });
+      trabalhos.push({ foto:f, capa:i === 0, fmt:fmt, nome:"tv-cidade-" + String(i+1).padStart(2,"0") + "-" + fmt + ".jpg" });
     });
     if ($("fEncerramento").checked)
       trabalhos.push({ foto:null, fmt:fmt, nome:"tv-cidade-encerramento-" + fmt + ".jpg" });
@@ -1443,7 +1460,7 @@ $("btnGerar").addEventListener("click", async function(){
       await respirar(); /* a tela respira entre uma imagem e outra */
       var t = trabalhos[i];
       try {
-        if (t.foto) renderArte(c, t.foto, t.fmt); else renderEncerramento(c, t.fmt);
+        if (t.foto) renderArte(c, t.foto, t.fmt, 1, t.capa); else renderEncerramento(c, t.fmt);
         var blob = await canvasParaBlob(c);
         gerados.push({ blob:blob, url:URL.createObjectURL(blob), nome:t.nome });
       } catch(err){ falhas++; /* uma imagem ruim não derruba o carrossel */ }
