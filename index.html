@@ -466,7 +466,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>4 · Gerar vídeo</h2>
-        <p class="ajuda">Um toque gera o vídeo neste aparelho <strong>quadro a quadro, fora do tempo real</strong> (não é gravação da tela): mesmo se o aparelho engasgar, nenhum quadro se perde e o resultado sai liso, a <strong>30 fps constantes</strong>, com o áudio original, em <strong>MP4 padrão (H.264 + AAC)</strong> — roda no WhatsApp, no Instagram e no Facebook. Pode demorar mais que a duração do vídeo; é normal. Vídeo grande (4K/pesado) é reduzido automaticamente e o arquivo final sai com peso controlado para redes sociais. Ao terminar, ele salva na galeria e os destinos aparecem logo abaixo.</p>
+        <p class="ajuda" id="vAjudaGerar">Um toque gera o vídeo neste aparelho <strong>quadro a quadro, fora do tempo real</strong> (não é gravação da tela): mesmo se o aparelho engasgar, nenhum quadro se perde e o resultado sai liso, a <strong>30 fps constantes</strong>, com o áudio original, em <strong>MP4 padrão (H.264 + AAC)</strong> — roda no WhatsApp, no Instagram e no Facebook. Pode demorar mais que a duração do vídeo; é normal. Vídeo grande (4K/pesado) é reduzido automaticamente e o arquivo final sai com peso controlado para redes sociais. Ao terminar, ele salva na galeria e os destinos aparecem logo abaixo.</p>
         <div class="slider-linha">
           <div class="cab"><span>Qualidade do vídeo</span></div>
           <div class="formatos" id="vQualidades" style="grid-template-columns:1fr 1fr">
@@ -478,7 +478,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
         <div id="vProgresso" class="progresso" hidden>
           <div class="trilho"><div class="barra" id="vBarra"></div></div>
           <div class="rotulo"><span id="vPct">0%</span><span id="vRestante"></span></div>
-          <div class="aviso-render">Gerando quadro a quadro neste aparelho — o progresso é real, quadro por quadro, e pode demorar mais que a duração do vídeo. Não feche esta página, não troque de aplicativo e não bloqueie a tela até terminar.</div>
+          <div class="aviso-render" id="vAvisoRender">Gerando quadro a quadro neste aparelho — o progresso é real, quadro por quadro, e pode demorar mais que a duração do vídeo. Não feche esta página, não troque de aplicativo e não bloqueie a tela até terminar.</div>
           <p class="v-audio-status" id="vAudioStatus" aria-live="polite"></p>
           <button class="btn-cancelar" id="vBtnCancelar" type="button">Cancelar geração</button>
         </div>
@@ -1696,9 +1696,23 @@ async function lerBytesArquivo(arq){
 }
 var vBlobPronto = null;      /* MP4 pronto do caminho WebCodecs */
 var vModoWC = false, vWc = null, vWcIndisponivel = false, vErroGeracao = "";
-var vQualidade = 1080;       /* 1080 padrão; 720 = alternativa mais leve */
+/* Celular (Android/Chrome mobile, iPhone/iPad): caminho próprio, mais
+   leve e conservador. No PC a geração quadro a quadro a 1080 já sai
+   direita; no celular o codificador/decodificador de hardware de
+   alguns aparelhos congela depois de 1–2 segundos (o vídeo para e só
+   o áudio continua) ou a fila nunca esvazia e o progresso trava.
+   Por isso, no celular: 720×1280 por padrão, prefer-software (nunca
+   prefer-hardware), filas bem menores, um quadro codificado de cada
+   vez e watchdog — se ficar sem progresso, troca sozinho para o
+   caminho reserva em tempo real em vez de travar. */
+var vCelular = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") ||
+  !!(navigator.userAgentData && navigator.userAgentData.mobile);
+var V_TIMEOUT_PROGRESSO = vCelular ? 12000 : 30000; /* ms sem avançar = congelou */
+var vMotivoReserva = "";     /* por que caiu para o caminho reserva */
+var vGeracaoReserva = false; /* saída veio do MediaRecorder em tempo real */
+var vQualidade = vCelular ? 720 : 1080; /* celular: 720 padrão; PC: 1080 */
 var vVideoGrande = null;     /* análise de peso do vídeo bruto carregado */
-var vQualidadeAutomatica = false; /* 720 escolhido pelo editor p/ vídeo pesado */
+var vQualidadeAutomatica = vCelular; /* 720 escolhido pelo editor (celular/pesado) */
 var vOffline = false;        /* geração quadro a quadro (seek), não tempo real */
 var vSaidaDim = "", vAvisoQualidade = "";
 var vFormatoCompativel = true; /* H.264+AAC: roda no WhatsApp */
@@ -1771,16 +1785,19 @@ function aplicarPesoVideo(){
     definirQualidadeVideo(720, true);
     aviso.textContent = "Vídeo grande detectado — reduzido para renderizar sem travar. " +
       original + "Vai gerar em 720×1280, quadro a quadro a 30 fps, com o áudio original. " +
-      "Se preferir 1080×1920, toque na qualidade no passo 4 (pode demorar e pesar mais).";
+      "Se preferir 1080×1920, toque na qualidade no passo 4 (pode demorar, pesar mais" +
+      (vCelular ? " e travar no celular" : "") + ").";
     aviso.hidden = false;
   } else if (a.grande){
-    if (vQualidadeAutomatica && vQualidade === 720) definirQualidadeVideo(1080, true);
+    /* volta ao padrão do aparelho (celular 720, PC 1080) — nunca
+       desfaz a escolha manual de qualidade */
+    if (vQualidadeAutomatica) definirQualidadeVideo(vCelular ? 720 : 1080, true);
     aviso.textContent = "Vídeo grande detectado — reduzido para renderizar sem travar. " +
-      original + "A geração usa no máximo 1080×1920, quadro a quadro a 30 fps, " +
-      "com o áudio original e peso final controlado para redes sociais.";
+      original + "A geração usa " + (vQualidade === 720 ? "720×1280" : "no máximo 1080×1920") +
+      ", quadro a quadro a 30 fps, com o áudio original e peso final controlado para redes sociais.";
     aviso.hidden = false;
   } else {
-    if (vQualidadeAutomatica && vQualidade === 720) definirQualidadeVideo(1080, true);
+    if (vQualidadeAutomatica) definirQualidadeVideo(vCelular ? 720 : 1080, true);
     aviso.hidden = true; aviso.textContent = "";
   }
 }
@@ -1909,7 +1926,7 @@ $("vInput").addEventListener("change", function(e){
   var arq = (e.target.files || [])[0];
   e.target.value = "";
   if (!arq || vGerando) return;
-  vArquivo = arq; vWcIndisponivel = false; vBytesCache = null; vVideoGrande = null;
+  vArquivo = arq; vWcIndisponivel = false; vMotivoReserva = ""; vBytesCache = null; vVideoGrande = null;
   $("vAvisoGrande").hidden = true; $("vAvisoGrande").textContent = "";
   if (vUrl) URL.revokeObjectURL(vUrl);
   vUrl = URL.createObjectURL(arq);
@@ -2041,9 +2058,13 @@ $("vQualidades").querySelectorAll("button").forEach(function(b){
   b.addEventListener("click", function(){
     if (vGerando || vPreparando) return;
     definirQualidadeVideo(Number(b.getAttribute("data-q")) || 1080, false);
+    vWcIndisponivel = false; vMotivoReserva = ""; /* nova escolha, nova tentativa */
     toast(vQualidade === 720
-      ? "Qualidade 720×1280: mais leve e rápida, continua lisa a 30 fps."
-      : "Qualidade 1080×1920: padrão, mais nítida.");
+      ? "Qualidade 720×1280: mais leve e rápida, continua lisa a 30 fps" +
+        (vCelular ? " — é o padrão recomendado no celular." : ".")
+      : vCelular
+        ? "Qualidade 1080×1920 no celular: mais nítida, mas pode travar — se congelar, o editor troca sozinho para o caminho reserva 720×1280."
+        : "Qualidade 1080×1920: padrão, mais nítida.");
   });
 });
 
@@ -2088,34 +2109,54 @@ function atualizarProgressoQuadros(feitos, total, dur, inicioMs){
    esse quadro está apresentado. É o coração da correção: nada toca em
    tempo real, nenhum quadro é pulado por engasgo do aparelho. */
 function buscarQuadroOffline(t){
+  /* resolve true se o quadro foi apresentado, false se o seek estourou
+     o prazo — seek que nunca chega é o congelamento do celular, e
+     seguir desenhando o quadro velho gerava vídeo parado com áudio */
   return new Promise(function(res){
     var feito = false;
-    function fim(){
+    function fim(ok){
       if (feito) return; feito = true;
       vEl.removeEventListener("seeked", aoSeek);
-      res();
+      res(!!ok);
     }
     function aoSeek(){
       if (vEl.requestVideoFrameCallback){
-        try { vEl.requestVideoFrameCallback(function(){ fim(); }); }
-        catch(e){ fim(); return; }
-        setTimeout(fim, 120); /* se o aviso de quadro não vier, segue */
+        try { vEl.requestVideoFrameCallback(function(){ fim(true); }); }
+        catch(e){ fim(true); return; }
+        setTimeout(function(){ fim(true); }, 120); /* seeked já veio: quadro pronto */
       } else {
-        requestAnimationFrame(function(){ requestAnimationFrame(fim); });
+        requestAnimationFrame(function(){ requestAnimationFrame(function(){ fim(true); }); });
       }
     }
     if (Math.abs(vEl.currentTime - t) < 0.0005 && vEl.readyState >= 2){ aoSeek(); return; }
     vEl.addEventListener("seeked", aoSeek);
-    try { vEl.currentTime = t; } catch(e){ fim(); return; }
-    setTimeout(fim, 4000); /* um seek travado nunca trava a geração inteira */
+    try { vEl.currentTime = t; } catch(e){ fim(false); return; }
+    setTimeout(function(){ fim(false); }, vCelular ? 2500 : 4000);
   });
 }
+/* Erro de congelamento: quem recebe troca para o caminho reserva. */
+function erroCongelou(onde){
+  var e = new Error("sem progresso em " + onde);
+  e.name = "Congelou"; e.congelou = true;
+  return e;
+}
+/* Promise com prazo: flush/fila que nunca volta não trava a geração. */
+function comTimeout(promessa, ms, onde){
+  return Promise.race([promessa, new Promise(function(_, rej){
+    setTimeout(function(){ rej(erroCongelou(onde)); }, ms);
+  })]);
+}
 /* Espera o codificador esvaziar em vez de descartar quadro (era o descarte
-   por fila cheia que derrubava a saída para ~3,5 fps num PC bom). */
+   por fila cheia que derrubava a saída para ~3,5 fps num PC bom).
+   Backpressure de verdade, mas com prazo: fila que não baixa em
+   V_TIMEOUT_PROGRESSO é codificador congelado (o defeito do celular)
+   e resolve false para a geração cair no caminho reserva. */
 function esperarFilaEncoder(enc, maximo){
   return new Promise(function(res){
+    var limite = performance.now() + V_TIMEOUT_PROGRESSO;
     function checar(){
-      if (!enc || enc.encodeQueueSize <= maximo || vCancelado){ res(); return; }
+      if (!enc || enc.encodeQueueSize <= maximo || vCancelado){ res(true); return; }
+      if (performance.now() > limite){ res(false); return; }
       setTimeout(checar, 5);
     }
     checar();
@@ -2200,7 +2241,8 @@ function slugManchete(){
   return s || "video";
 }
 function finalizarGeracao(){
-  vGerando = false;
+  if (!vGerando && !vPreparando) return; /* onstop + erro não finalizam duas vezes */
+  vGerando = false; vPreparando = false;
   if (vWakeLock){ try { vWakeLock.release(); } catch(e){} vWakeLock = null; }
   if (vMonitor) vMonitor.gain.value = 1;
   if (vAnaliseSrc){ try { vAnaliseSrc.disconnect(); } catch(e){} vAnaliseSrc = null; }
@@ -2238,8 +2280,11 @@ function finalizarGeracao(){
   vSaidaNome = "tv-cidade-" + slugManchete() + "." + vExt;
   $("vSaida").src = vSaidaUrl;
   $("vNomeArq").textContent = vSaidaNome + " · " + (blob.size/1048576).toFixed(1).replace(".", ",") + " MB";
-  var nota = (vSaidaDim ? "Vídeo " + vSaidaDim + " a 30 fps constantes, gerado quadro a quadro. " : "") +
-    "MP4 padrão (H.264 + AAC): roda no WhatsApp, no Instagram e no Facebook. O arquivo sai limpo, só com a arte da TV Cidade.";
+  var nota = vGeracaoReserva
+    ? "Vídeo " + (vSaidaDim || "720×1280") + " gerado em tempo real pelo caminho reserva deste aparelho. " +
+      (vFormatoCompativel ? "MP4 padrão (H.264 + AAC): roda no WhatsApp, no Instagram e no Facebook. " : "")
+    : (vSaidaDim ? "Vídeo " + vSaidaDim + " a 30 fps constantes, gerado quadro a quadro. " : "") +
+      "MP4 padrão (H.264 + AAC): roda no WhatsApp, no Instagram e no Facebook. O arquivo sai limpo, só com a arte da TV Cidade.";
   if (vAvisoQualidade) nota += " " + vAvisoQualidade;
   if (vVideoGrande && vVideoGrande.grande)
     nota += " Vídeo grande detectado — reduzido para renderizar sem travar.";
@@ -2294,6 +2339,9 @@ function iniciarUiGeracao(){
   $("vBtnUploadTopo").classList.add("upload-travado");
   $("vBtnTrocar").classList.add("upload-travado");
   pedirWakeLock();
+  $("vAvisoRender").textContent = vGeracaoReserva
+    ? "Gerando em tempo real neste aparelho pelo caminho reserva (720×1280) — leva o tempo do vídeo. Não feche esta página, não troque de aplicativo e não bloqueie a tela até terminar."
+    : "Gerando quadro a quadro neste aparelho — o progresso é real, quadro por quadro, e pode demorar mais que a duração do vídeo. Não feche esta página, não troque de aplicativo e não bloqueie a tela até terminar.";
   $("vBarra").style.width = "0%";
   $("vPct").textContent = "0% · preparando os quadros…";
   $("vRestante").textContent = "";
@@ -2316,35 +2364,88 @@ function videoTemAudio(){
   } catch(e){}
   return true; /* na dúvida, tenta decodificar o áudio */
 }
-async function finalizarWC(){
+/* Fecha o caminho quadro a quadro e devolve true só se o MP4 saiu
+   inteiro. Flush com prazo e conferência dos quadros entregues: no
+   celular o codificador às vezes entrega 1–2 segundos e para (o
+   arquivo saía com a imagem congelada e só o áudio seguindo) — isso
+   agora é falha, e quem chama cai no caminho reserva. */
+async function finalizarWC(totalQuadros){
   var estado = vWc;
-  if (!estado || estado.finalizando) return;
+  if (!estado || estado.finalizando) return false;
   estado.finalizando = true;
+  var ok = false;
   try {
-    await estado.videoEncoder.flush();
-    try { estado.videoEncoder.close(); } catch(e){}
+    await comTimeout(estado.videoEncoder.flush(),
+      vCelular ? 15000 : 30000, "a finalização do vídeo");
+    if (estado.erro) throw estado.erro;
+    if (!vCancelado && totalQuadros &&
+        estado.saidasVideo < Math.max(1, Math.floor(totalQuadros * 0.98)))
+      throw erroCongelou("o codificador (só " + estado.saidasVideo +
+        " de " + totalQuadros + " quadros)");
     if (!vCancelado && !vErroGeracao){
       estado.muxer.finalize();
       vBlobPronto = new Blob([estado.target.buffer], { type:"video/mp4" });
+      ok = vBlobPronto.size > 0;
     }
   } catch(e){
-    if (!vCancelado && !vErroGeracao){
+    estado.erro = estado.erro || e;
+    if (!vCancelado && !vErroGeracao && !estado.paraReserva)
       vErroGeracao = "A geração em MP4 falhou neste aparelho (" + (e && e.name ? e.name : "erro") + "). Toque em Gerar vídeo de novo.";
-    }
   }
+  try { estado.videoEncoder.close(); } catch(e){}
+  if (estado.paraReserva && !ok && !vCancelado) return false;
   vWc = null;
   finalizarGeracao();
+  return ok;
+}
+/* WebCodecs falhou/congelou: limpa tudo e devolve o controle para
+   gerarVideo() concluir pelo caminho reserva em tempo real (720p),
+   com o motivo escrito na tela — nunca trava nem entrega arquivo
+   congelado. A próxima tentativa neste mesmo vídeo já vai direto
+   para a reserva, para não congelar de novo do mesmo jeito. */
+function encerrarWCParaReserva(estado, motivo){
+  if (estado){
+    estado.abortado = true;
+    try { estado.videoEncoder.close(); } catch(e){}
+  }
+  vWc = null; vModoWC = false; vOffline = false;
+  vGerando = false; vPreparando = true;
+  vErroGeracao = ""; vBlobPronto = null;
+  vWcIndisponivel = true; vMotivoReserva = motivo;
+  vEl.pause(); vEl.muted = false;
+  $("vBarra").style.width = "0%";
+  $("vPct").textContent = "Trocando para o caminho reserva…";
+  $("vRestante").textContent = "";
+  $("vBtnGerar").disabled = true;
+  $("vBtnGerar").textContent = "Preparando o caminho reserva…";
+  statusAudioGeracao(motivo, true);
 }
 async function escolherCodecVideo(W, H, bitrate){
-  var codecs = ["avc1.64002a", "avc1.4d402a", "avc1.42002a"]; /* High/Main/Baseline 4.2 */
-  var aceleracoes = ["prefer-hardware", "no-preference", "prefer-software"];
+  /* PC: High + hardware, como já funciona. Celular: Baseline/Main e
+     prefer-software primeiro, NUNCA prefer-hardware — é o
+     codificador de hardware que congela em alguns aparelhos; cada
+     combinação é conferida no isConfigSupported antes de usar. */
+  var codecs = vCelular
+    ? ["avc1.42002a", "avc1.4d402a", "avc1.64002a"] /* Baseline/Main/High 4.2 */
+    : ["avc1.64002a", "avc1.4d402a", "avc1.42002a"];
+  var aceleracoes = vCelular
+    ? ["prefer-software", "no-preference"]
+    : ["prefer-hardware", "no-preference", "prefer-software"];
+  var latencia = vCelular ? "realtime" : "quality";
+  /* segunda volta sem latencyMode: navegador antigo que não conhece
+     o campo recusa a configuração inteira no isConfigSupported */
+  var latencias = [latencia, undefined];
+  for (var l = 0; l < latencias.length; l++)
   for (var i = 0; i < codecs.length; i++){
     for (var j = 0; j < aceleracoes.length; j++){
       try {
-        var sup = await VideoEncoder.isConfigSupported({
-          codec:codecs[i], width:W, height:H, bitrate:bitrate, framerate:30,
-          avc:{ format:"avc" }, hardwareAcceleration:aceleracoes[j] });
-        if (sup && sup.supported) return { codec:codecs[i], hw:aceleracoes[j] };
+        var cfg = { codec:codecs[i], width:W, height:H, bitrate:bitrate,
+          framerate:30, avc:{ format:"avc" },
+          hardwareAcceleration:aceleracoes[j] };
+        if (latencias[l]) cfg.latencyMode = latencias[l];
+        var sup = await VideoEncoder.isConfigSupported(cfg);
+        if (sup && sup.supported)
+          return { codec:codecs[i], hw:aceleracoes[j], latencia:latencias[l] };
       } catch(e){}
     }
   }
@@ -2590,18 +2691,35 @@ async function extrairVideoCodificado(arq){
       var config = { codec:codec, description:descricao,
         codedWidth:largura || undefined, codedHeight:altura || undefined };
       try {
-        /* 4K por software pesa demais: prefere o decodificador de
-           hardware quando o aparelho oferece um; sem ele, vale o
-           padrão (pedir hardware sem conferir recusava aparelho sem
-           GPU de vídeo mesmo com decodificador por software) */
-        var configHW = Object.assign({}, config,
-          { hardwareAcceleration:"prefer-hardware" });
-        var supHW = await VideoDecoder.isConfigSupported(configHW);
-        if (supHW && supHW.supported) config = configHW;
-        else {
+        /* PC: prefere o decodificador de hardware (4K por software
+           pesa demais), conferindo antes no isConfigSupported.
+           Celular: o contrário — decodificador + codificador de
+           hardware ao mesmo tempo é o que congela em alguns
+           aparelhos, então pede prefer-software (fonte até ~1080p;
+           fonte maior que isso só o hardware aguenta, aí vai sem
+           preferência, nunca prefer-hardware forçado). */
+        var pixels = (largura || 0) * (altura || 0);
+        var tentativas = vCelular
+          ? (pixels && pixels <= 1920 * 1200
+              ? ["prefer-software", "no-preference"] : ["no-preference"])
+          : ["prefer-hardware", "no-preference"];
+        var aceita = null;
+        /* com e sem optimizeForLatency: campo desconhecido em
+           navegador antigo recusaria a configuração inteira */
+        for (var otimiza = 0; otimiza < 2 && !aceita; otimiza++)
+        for (var t = 0; t < tentativas.length && !aceita; t++){
+          var candidata = Object.assign({}, config,
+            { hardwareAcceleration:tentativas[t] });
+          if (vCelular && otimiza === 0) candidata.optimizeForLatency = true;
+          try {
+            var supC = await VideoDecoder.isConfigSupported(candidata);
+            if (supC && supC.supported) aceita = candidata;
+          } catch(e){}
+        }
+        if (!aceita){
           var sup = await VideoDecoder.isConfigSupported(config);
           if (!sup || !sup.supported) return null;
-        }
+        } else config = aceita;
       } catch(e){ return null; }
       return { config:config, rotacao:rotacao, amostras:amostras };
     }
@@ -2612,18 +2730,21 @@ async function gerarVideoWebCodecs(){
   if (!window.VideoEncoder || !window.VideoFrame || !window.Mp4Muxer) return false;
   var dur = duracaoVideo();
   if (!(dur > 0)) return false;
-  /* 1080×1920 é o padrão; se este aparelho não codifica nesse tamanho,
-     cai sozinho para 720×1280 (e avisa) em vez de travar ou sair picotado */
+  /* PC: 1080×1920 é o padrão. Celular: 720×1280 é o padrão (vQualidade
+     já nasce 720 nele). Se o aparelho não codifica no tamanho pedido,
+     cai sozinho para 720×1280 (e avisa) em vez de travar ou picotar. */
   /* teto de bitrate pensado para redes sociais — mesmo que a fonte seja
-     4K com bitrate altíssimo, a saída fica em ~8 Mbps (1080) / ~5 Mbps (720) */
+     4K com bitrate altíssimo, a saída fica em ~8 Mbps (1080) / ~5 Mbps
+     (720 no PC) / ~4 Mbps (720 no celular: arquivo e memória menores) */
+  var bitrate720 = vCelular ? 4000000 : 5000000;
   var pedidos = vQualidade === 720
-    ? [{ W:720, H:1280, bitrate:5000000 }]
-    : [{ W:1080, H:1920, bitrate:8000000 }, { W:720, H:1280, bitrate:5000000 }];
+    ? [{ W:720, H:1280, bitrate:bitrate720 }]
+    : [{ W:1080, H:1920, bitrate:8000000 }, { W:720, H:1280, bitrate:bitrate720 }];
   var escolha = null;
   for (var p = 0; p < pedidos.length && !escolha; p++){
     var codec = await escolherCodecVideo(pedidos[p].W, pedidos[p].H, pedidos[p].bitrate);
     if (codec) escolha = { W:pedidos[p].W, H:pedidos[p].H, bitrate:pedidos[p].bitrate,
-      codec:codec.codec, hw:codec.hw };
+      codec:codec.codec, hw:codec.hw, latencia:codec.latencia };
   }
   if (!escolha) return false;
   var W = escolha.W, H = escolha.H;
@@ -2673,20 +2794,30 @@ async function gerarVideoWebCodecs(){
     audio: temAudio ? { codec:"aac", numberOfChannels:canais, sampleRate:taxa } : undefined,
     fastStart: "in-memory", firstTimestampBehavior: "offset"
   });
-  var estado = { muxer:muxer, target:target, videoEncoder:null, erro:null, finalizando:false };
-  vWc = estado; vModoWC = true;
+  var estado = { muxer:muxer, target:target, videoEncoder:null, erro:null,
+    finalizando:false, saidasVideo:0, abortado:false, paraReserva:false };
+  vWc = estado; vModoWC = true; vGeracaoReserva = false;
   estado.videoEncoder = new VideoEncoder({
-    output: function(chunk, meta){ try { muxer.addVideoChunk(chunk, meta); } catch(e){ estado.erro = e; } },
+    output: function(chunk, meta){
+      estado.saidasVideo++;
+      try { muxer.addVideoChunk(chunk, meta); } catch(e){ estado.erro = e; }
+    },
     error: function(e){ estado.erro = e; }
   });
   try {
-    /* latencyMode "quality": geração offline não tem pressa de tempo real.
-       O "realtime" antigo, somado a tocar o vídeo e descartar quadro com
-       a fila cheia, era a configuração que picotava a saída. */
+    /* PC: latencyMode "quality" (offline, sem pressa). Celular:
+       "realtime" com codificador por software — preset leve, sem
+       quadros B segurando a fila, que é onde o hardware congelava. */
     estado.videoEncoder.configure({
       codec:escolha.codec, width:W, height:H, bitrate:escolha.bitrate, framerate:30,
-      avc:{ format:"avc" }, hardwareAcceleration:escolha.hw, latencyMode:"quality" });
-  } catch(e){ vWc = null; vModoWC = false; return false; }
+      avc:{ format:"avc" }, hardwareAcceleration:escolha.hw,
+      latencyMode:escolha.latencia });
+  } catch(e){
+    vWc = null; vModoWC = false;
+    vMotivoReserva = "a geração quadro a quadro não iniciou neste aparelho (" +
+      (e && e.name ? e.name : "erro") + "), então o vídeo saiu pelo caminho reserva em tempo real, 720×1280, com o áudio original.";
+    return false;
+  }
 
   if (temAudio && audioOriginal){
     try {
@@ -2698,6 +2829,9 @@ async function gerarVideoWebCodecs(){
     } catch(e){
       try { estado.videoEncoder.close(); } catch(e2){}
       vWc = null; vModoWC = false;
+      vMotivoReserva = "a geração quadro a quadro falhou na preparação do áudio neste aparelho (" +
+        (e && e.message ? e.message : (e && e.name ? e.name : "erro")) +
+        "), então o vídeo saiu pelo caminho reserva em tempo real, 720×1280, com o áudio original.";
       return false;
     }
     audioOriginal = null;
@@ -2720,14 +2854,23 @@ async function gerarVideoWebCodecs(){
           format:"f32-planar", sampleRate:taxa, numberOfFrames:qtd,
           numberOfChannels:canais, timestamp:Math.round(inicio / taxa * 1000000), data:dados });
         encAudio.encode(ad); ad.close();
-        while (encAudio.encodeQueueSize > 24)
+        var limiteAudio = performance.now() + V_TIMEOUT_PROGRESSO;
+        while (encAudio.encodeQueueSize > (vCelular ? 8 : 24)){
+          if (performance.now() > limiteAudio)
+            throw erroCongelou("o codificador de áudio");
           await new Promise(function(r){ setTimeout(r, 10); });
+        }
         if (estado.erro) throw estado.erro;
       }
-      await encAudio.flush(); encAudio.close();
+      await comTimeout(encAudio.flush(), V_TIMEOUT_PROGRESSO,
+        "a finalização do áudio");
+      encAudio.close();
     } catch(e){
       try { estado.videoEncoder.close(); } catch(e2){}
       vWc = null; vModoWC = false;
+      vMotivoReserva = "a geração quadro a quadro falhou na preparação do áudio neste aparelho (" +
+        (e && e.message ? e.message : (e && e.name ? e.name : "erro")) +
+        "), então o vídeo saiu pelo caminho reserva em tempo real, 720×1280, com o áudio original.";
       return false;
     }
     audioBuffer = null;
@@ -2739,6 +2882,7 @@ async function gerarVideoWebCodecs(){
     (temAudio ? "Áudio original: incluído em AAC ✓ — MP4 padrão, roda no WhatsApp. "
               : "Este vídeo não tem trilha de áudio — vai sair sem som. ") +
     "Gerando " + vSaidaDim + " quadro a quadro a 30 fps: pode demorar mais que a duração, mas nenhum quadro se perde." +
+    (vCelular ? " No celular o padrão é 720×1280 com filas menores para não travar; se congelar, troco sozinho para o caminho reserva e aviso aqui." : "") +
     (vVideoGrande && vVideoGrande.grande
       ? " Vídeo grande detectado — reduzido para renderizar sem travar (saída " + vSaidaDim + ")." : "") +
     (fonteDec ? "" : " Este formato de vídeo é avançado quadro a quadro e pode demorar mais.") +
@@ -2759,11 +2903,17 @@ async function gerarVideoWebCodecs(){
   atualizarProgressoQuadros(0, totalQuadros, dur, inicioMs);
   var decodificador = null, filaFrames = [], fimDec = false, erroDec = null;
   /* orçamento de memória da decodificação: quadro 4K ocupa ~33 MB, então
-     a fila encolhe conforme a fonte cresce (1080 mantém a fila de antes) */
+     a fila encolhe conforme a fonte cresce (1080 mantém a fila de antes).
+     Celular: filas bem menores (no máximo 3 quadros prontos e 2 na
+     decodificação) — fila grande no telefone é memória e congelamento. */
   var pixelsFonte = (vEl.videoWidth || W) * (vEl.videoHeight || H);
   var maxFramesFila = Math.max(2, Math.min(10,
     Math.floor(96*1048576 / (pixelsFonte * 4))));
   var maxDecodeFila = Math.max(2, Math.min(5, maxFramesFila));
+  if (vCelular){
+    maxFramesFila = Math.min(maxFramesFila, pixelsFonte > 1920 * 1200 ? 2 : 3);
+    maxDecodeFila = 2;
+  }
   var quadroAtual = null, alimentacao = null;
   if (fonteDec){
     decodificador = new VideoDecoder({
@@ -2777,12 +2927,12 @@ async function gerarVideoWebCodecs(){
     alimentacao = (async function(){
       try {
         for (var a = 0; a < fonteDec.amostras.length; a++){
-          if (vCancelado || erroDec) break;
+          if (vCancelado || erroDec || estado.abortado || estado.erro) break;
           while ((decodificador.decodeQueueSize > maxDecodeFila ||
                   filaFrames.length > maxFramesFila) &&
-                 !vCancelado && !erroDec)
+                 !vCancelado && !erroDec && !estado.abortado && !estado.erro)
             await new Promise(function(r){ setTimeout(r, 5); });
-          if (vCancelado || erroDec) break;
+          if (vCancelado || erroDec || estado.abortado || estado.erro) break;
           var amostra = fonteDec.amostras[a];
           decodificador.decode(new EncodedVideoChunk({
             type: amostra.chave ? "key" : "delta",
@@ -2792,20 +2942,33 @@ async function gerarVideoWebCodecs(){
           if (a % 60 === 59) /* processa em blocos, sem prender a tela */
             await new Promise(function(r){ setTimeout(r, 0); });
         }
-        if (!vCancelado && !erroDec) await decodificador.flush();
+        if (!vCancelado && !erroDec && !estado.abortado && !estado.erro)
+          await decodificador.flush();
       } catch(e){ erroDec = erroDec || e; }
       fimDec = true;
     })();
   }
+  var quadrosFeitos = 0, seeksFalhos = 0;
   try {
     for (var i = 0; i < totalQuadros; i++){
       if (vCancelado || estado.erro) break;
       if (decodificador){
         var tUs = Math.round(i * 1000000 / 30);
+        /* watchdog: esperando quadro do decodificador sem chegar
+           nenhum novo dentro do prazo = decodificador congelado */
+        var limiteDec = performance.now() + V_TIMEOUT_PROGRESSO;
+        var vistosDec = filaFrames.length;
         while (!fimDec && !erroDec && !vCancelado &&
                (filaFrames.length === 0 ||
-                filaFrames[filaFrames.length - 1].timestamp <= tUs))
+                filaFrames[filaFrames.length - 1].timestamp <= tUs)){
+          if (filaFrames.length !== vistosDec){
+            vistosDec = filaFrames.length;
+            limiteDec = performance.now() + V_TIMEOUT_PROGRESSO;
+          } else if (performance.now() > limiteDec)
+            throw erroCongelou("o decodificador (quadro " + (i + 1) +
+              " de " + totalQuadros + ")");
           await new Promise(function(r){ setTimeout(r, 2); });
+        }
         if (erroDec) throw erroDec;
         if (vCancelado) break;
         while (filaFrames.length && filaFrames[0].timestamp <= tUs){
@@ -2813,42 +2976,95 @@ async function gerarVideoWebCodecs(){
           quadroAtual = filaFrames.shift();
         }
         if (!quadroAtual && filaFrames.length) quadroAtual = filaFrames.shift();
-        if (!quadroAtual) break;
+        /* decodificador acabou sem entregar o vídeo inteiro: é falha
+           (antes saía arquivo de 1–2s com o áudio seguindo sozinho) */
+        if (!quadroAtual)
+          throw erroCongelou("o decodificador (só " + i + " de " +
+            totalQuadros + " quadros)");
+        if (!quadroAtual.displayWidth || !quadroAtual.displayHeight)
+          throw erroCongelou("o decodificador (quadro inválido)");
         desenharQuadroOffline(ctx, W, H, i / 30, cache, quadroAtual, fonteDec.rotacao);
       } else {
         var t = Math.min(i / 30, Math.max(0, dur - 0.001));
-        await buscarQuadroOffline(t);
+        var seekOk = await buscarQuadroOffline(t);
         if (vCancelado || estado.erro) break;
+        seeksFalhos = seekOk ? 0 : seeksFalhos + 1;
+        if (seeksFalhos >= (vCelular ? 3 : 5))
+          throw erroCongelou("a leitura do vídeo quadro a quadro");
         desenharQuadroOffline(ctx, W, H, i / 30, cache);
       }
-      await esperarFilaEncoder(estado.videoEncoder, 3);
-      if (vCancelado || estado.erro) break;
+      /* Todo quadro codificado é um VideoFrame válido, com timestamp
+         e duração exatos. PC: backpressure até a fila baixar de 3 e
+         fecha o quadro ao entregar. Celular: um quadro de cada vez —
+         só fecha o VideoFrame (e só redesenha o canvas) depois que
+         o codificador consumiu o anterior, com prazo de watchdog. */
       var frame = new VideoFrame(render, {
         timestamp: Math.round(i * 1000000 / 30), duration: 33333 });
-      try {
-        estado.videoEncoder.encode(frame, { keyFrame: i % 60 === 0 });
-      } finally { frame.close(); }
+      if (!(frame.timestamp >= 0) || !(frame.duration > 0) ||
+          !frame.displayWidth || !frame.displayHeight){
+        frame.close();
+        throw erroCongelou("a montagem do quadro " + (i + 1));
+      }
+      if (vCelular){
+        try {
+          estado.videoEncoder.encode(frame, { keyFrame: i % 60 === 0 });
+          var consumiu = await esperarFilaEncoder(estado.videoEncoder, 0);
+          if (!consumiu && !vCancelado)
+            throw erroCongelou("o codificador (quadro " + (i + 1) +
+              " de " + totalQuadros + ")");
+        } finally { frame.close(); }
+      } else {
+        var filaOk = await esperarFilaEncoder(estado.videoEncoder, 3);
+        if (!filaOk && !vCancelado){ frame.close(); throw erroCongelou("o codificador"); }
+        if (vCancelado || estado.erro){ frame.close(); break; }
+        try {
+          estado.videoEncoder.encode(frame, { keyFrame: i % 60 === 0 });
+        } finally { frame.close(); }
+      }
+      if (estado.erro) break;
+      quadrosFeitos = i + 1;
       if (i % 15 === 0 || i === totalQuadros - 1)
         pctx.drawImage(render, 0, 0, 540, 960);
       if (performance.now() - ultimoUi > 200 || i === totalQuadros - 1){
         atualizarProgressoQuadros(i + 1, totalQuadros, dur, inicioMs);
         ultimoUi = performance.now();
       }
+      if (vCelular && i % 6 === 5) /* deixa a tela respirar e pintar o progresso */
+        await new Promise(function(r){ setTimeout(r, 0); });
     }
   } catch(e){ estado.erro = estado.erro || e; }
-  if (alimentacao) await alimentacao;
+  if (estado.erro) estado.abortado = true; /* solta a alimentação do decodificador */
+  if (alimentacao)
+    await Promise.race([alimentacao,
+      new Promise(function(r){ setTimeout(r, 4000); })]);
   if (fonteDec){ fonteDec.amostras.length = 0; fonteDec = null; }
   if (quadroAtual){ try { quadroAtual.close(); } catch(e){} }
   filaFrames.forEach(function(f){ try { f.close(); } catch(e){} });
   if (decodificador){ try { decodificador.close(); } catch(e){} }
   render.width = 0; render.height = 0;
   cache.texto.width = 0; cache.topo.width = 0;
-  if (estado.erro && !vCancelado){
-    vErroGeracao = "A geração em MP4 falhou neste aparelho (" + (estado.erro.name || "erro") + "). Toque em Gerar vídeo de novo — se repetir, escolha 720×1280 acima.";
-  }
   vOffline = false;
-  await finalizarWC();
-  return true;
+  if (vCancelado){ await finalizarWC(totalQuadros); return true; }
+  if (estado.erro || quadrosFeitos < totalQuadros){
+    var motivo = estado.erro && estado.erro.congelou
+      ? "A geração quadro a quadro congelou neste aparelho (" +
+        estado.erro.message + "). Não vou travar nem entregar vídeo parado: " +
+        "gerando agora pelo caminho reserva em tempo real, 720×1280, com o áudio original."
+      : "A geração quadro a quadro falhou neste aparelho (" +
+        (estado.erro ? (estado.erro.name || "erro") : "quadros incompletos") +
+        "). Gerando agora pelo caminho reserva em tempo real, 720×1280, com o áudio original.";
+    encerrarWCParaReserva(estado, motivo);
+    return false; /* gerarVideo() conclui pelo MediaRecorder reserva */
+  }
+  estado.paraReserva = true;
+  var fechou = await finalizarWC(totalQuadros);
+  if (fechou || vCancelado) return true;
+  /* flush congelou ou o codificador entregou poucos quadros */
+  encerrarWCParaReserva(estado,
+    "A geração quadro a quadro não entregou o vídeo inteiro neste aparelho (" +
+    (estado.erro ? estado.erro.message || estado.erro.name : "finalização incompleta") +
+    "). Gerando agora pelo caminho reserva em tempo real, 720×1280, com o áudio original.");
+  return false;
 }
 
 async function gerarVideo(){
@@ -2859,26 +3075,40 @@ async function gerarVideo(){
   $("vBtnGerar").disabled = true;
   $("vBtnGerar").textContent = "Preparando…";
   if (!vWcIndisponivel && await gerarVideoWebCodecs()) return;
-  /* sem WebCodecs neste navegador: alternativa 720×1280 (mais leve),
-     avisada na tela — nunca 1080 em tempo real picotando em silêncio */
+  /* Caminho reserva: MediaRecorder em tempo real a 720×1280. Entra
+     quando não há WebCodecs, quando ele falha/congela (watchdog) ou
+     na tentativa seguinte a um congelamento — sempre avisado na
+     tela, nunca 1080 em tempo real picotando em silêncio. */
+  vGeracaoReserva = true;
   vSaidaDim = "720×1280";
-  vAvisoQualidade = "Aviso: este navegador não oferece a geração quadro a quadro (WebCodecs), então o vídeo saiu em 720×1280, mais leve. Para 1080×1920 liso, abra o editor no Chrome atualizado.";
-  $("vBtnGerar").textContent = "Preparando…";
+  vAvisoQualidade = vMotivoReserva
+    ? "Aviso: " + vMotivoReserva
+    : "Aviso: este navegador não oferece a geração quadro a quadro (WebCodecs), então o vídeo saiu pelo caminho reserva em tempo real, 720×1280, mais leve. Para 1080×1920 liso, abra o editor no Chrome atualizado.";
+  $("vBtnGerar").textContent = "Preparando o caminho reserva…";
   var c = $("vPreview");
   function desistir(msg){
-    vPreparando = false;
+    vPreparando = false; vGerando = false; vGeracaoReserva = false;
+    $("vProgresso").hidden = true;
     $("vBtnGerar").disabled = !vCarregado;
     $("vBtnGerar").textContent = "Gerar vídeo";
+    $("vBtnPlay").disabled = !vCarregado;
+    $("vSeek").disabled = !vCarregado;
+    $("vBtnUploadTopo").classList.remove("upload-travado");
+    $("vBtnTrocar").classList.remove("upload-travado");
     if (vAnaliseSrc){ try { vAnaliseSrc.disconnect(); } catch(e){} vAnaliseSrc = null; }
+    statusAudioGeracao(msg, true);
     toastLongo(msg);
+    desenharVideoPreview();
   }
   if (!window.MediaRecorder || !c.captureStream){
-    desistir("Este navegador não consegue gerar vídeo aqui. Abra o editor no Chrome atualizado.");
+    desistir((vMotivoReserva ? vMotivoReserva + " " : "") +
+      "E este navegador também não oferece o caminho reserva de geração. Abra o editor no Chrome atualizado e toque em Gerar vídeo de novo.");
     return;
   }
   var escolha = escolherMimeVideo();
   if (!escolha){
-    desistir("Este aparelho não oferece um formato de vídeo para gerar. Tente no Chrome atualizado.");
+    desistir((vMotivoReserva ? vMotivoReserva + " " : "") +
+      "E este aparelho não oferece um formato de vídeo para o caminho reserva. Tente no Chrome atualizado.");
     return;
   }
   vMime = escolha.mime; vExt = escolha.ext; vSemAudio = false;
@@ -2986,8 +3216,11 @@ async function gerarVideo(){
   }
   vRecorder.onerror = function(ev){
     var nome = ev && ev.error && ev.error.name ? ev.error.name : "erro de gravação";
-    statusAudioGeracao("⚠ A gravação falhou neste aparelho (" + nome + "). Cancele e tente gerar de novo.", true);
-    toastLongo("A gravação falhou neste aparelho (" + nome + "). Cancele e tente gerar de novo.");
+    vErroGeracao = "A geração pelo caminho reserva falhou neste aparelho (" + nome +
+      "). Toque em Gerar vídeo de novo — se repetir, abra o editor no Chrome atualizado.";
+    statusAudioGeracao("⚠ " + vErroGeracao, true);
+    if (vRecorder && vRecorder.state !== "inactive") pararGravacao();
+    else finalizarGeracao();
   };
   vRecorder.ondataavailable = function(e){ if (e.data && e.data.size) vChunks.push(e.data); };
   vRecorder.onstop = finalizarGeracao;
@@ -2997,17 +3230,36 @@ async function gerarVideo(){
   if (vCancelado){ finalizarGeracao(); return; }
   desenharQuadroVideo(c.getContext("2d"), 720, 1280, 0);
   vRecorder.start(500);
+  vEl.playbackRate = 1;
   try {
     await vEl.play();
   } catch(e){
-    vCancelado = true;
+    vErroGeracao = "Não consegui reproduzir o vídeo para gerar pelo caminho reserva (" +
+      (e && e.name ? e.name : "erro") + "). Toque em Gerar vídeo de novo.";
     pararGravacao();
-    toastLongo("Não consegui reproduzir o vídeo para gerar (" + (e && e.name ? e.name : "erro") + "). Toque em Gerar vídeo de novo.");
     return;
   }
-  var ultimoQuadro = 0;
+  var ultimoQuadro = 0, ultimoTempo = -1, ultimoAvanco = performance.now(), tentouRetomar = false;
   (function loopRender(agora){
     if (!vGerando) return;
+    /* watchdog da reserva: reprodução parada sem terminar não fica
+       travada para sempre — tenta retomar uma vez e, se não andar,
+       encerra com erro claro em vez de progresso congelado */
+    if (!vEl.ended && !vCancelado){
+      if (vEl.currentTime > ultimoTempo + 0.01){
+        ultimoTempo = vEl.currentTime; ultimoAvanco = performance.now();
+      } else if (performance.now() - ultimoAvanco > 6000 && !tentouRetomar){
+        tentouRetomar = true;
+        statusAudioGeracao("A reprodução parou neste aparelho — tentando retomar a geração reserva…", true);
+        vEl.play().catch(function(){});
+      } else if (performance.now() - ultimoAvanco > 15000){
+        vErroGeracao = "A geração pelo caminho reserva travou neste aparelho (a reprodução parou em " +
+          fmtTempo(vEl.currentTime) + " de " + fmtTempo(duracaoVideo()) +
+          "). Nada foi salvo. Toque em Gerar vídeo de novo; se repetir, gere no PC ou no Chrome atualizado.";
+        pararGravacao();
+        return;
+      }
+    }
     if (!agora || agora - ultimoQuadro >= 33 || vEl.ended){
       ultimoQuadro = agora || 0;
       desenharQuadroVideo(c.getContext("2d"), 720, 1280, vEl.currentTime);
@@ -3020,7 +3272,8 @@ async function gerarVideo(){
         }
         if (vAudioPico > 0.02 && !vAudioSinalAvisado){
           vAudioSinalAvisado = true;
-          statusAudioGeracao("Áudio original: sinal de som detectado ✓", false);
+          statusAudioGeracao("Áudio original: sinal de som detectado ✓" +
+            (vMotivoReserva ? " — caminho reserva em tempo real, 720×1280." : ""), false);
         }
       }
     }
@@ -3143,7 +3396,7 @@ $("vVoltar").addEventListener("click", function(){
 });
 $("vNova").addEventListener("click", function(){
   fecharResultadoVideo();
-  vArquivo = null; vCarregado = false; vWcIndisponivel = false; vVideoGrande = null;
+  vArquivo = null; vCarregado = false; vWcIndisponivel = false; vMotivoReserva = ""; vVideoGrande = null;
   $("vAvisoGrande").hidden = true; $("vAvisoGrande").textContent = "";
   vEl.pause();
   vEl.removeAttribute("src");
@@ -3172,6 +3425,18 @@ $("vNova").addEventListener("click", function(){
   toast("Nova publicação: envie o vídeo da próxima matéria.");
 });
 sincronizarSlidersVideo();
+/* padrão do aparelho na tela: celular nasce em 720×1280 (recomendado,
+   sem travar), PC em 1080×1920 como já funcionava */
+definirQualidadeVideo(vCelular ? 720 : 1080, true);
+if (vCelular){
+  $("vQualidades").querySelectorAll("button").forEach(function(b){
+    var q = Number(b.getAttribute("data-q"));
+    var pequeno = b.querySelector("small");
+    if (pequeno) pequeno.textContent = q === 720
+      ? "padrão no celular · recomendado" : "mais nítido · pode travar";
+  });
+  $("vAjudaGerar").innerHTML += " <strong>No celular, o padrão é 720×1280</strong> com filas menores para não travar; se mesmo assim a geração quadro a quadro congelar, o editor troca sozinho para o caminho reserva em tempo real (720×1280) e avisa na tela, em vez de parar no meio.";
+}
 
 /* ================= início ================= */
 function atualizarTudo(){
