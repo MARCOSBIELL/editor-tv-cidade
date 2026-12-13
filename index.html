@@ -427,7 +427,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
     <div class="controles">
       <section class="card">
         <h2>1 · Vídeo bruto</h2>
-        <p class="ajuda">Escolha o vídeo da galeria do telefone. A montagem acontece aqui mesmo, neste aparelho — não precisa enviar o material para ninguém. Vídeo grande (4K ou arquivo pesado) é reduzido automaticamente para renderizar sem travar, igual à foto grande.</p>
+        <p class="ajuda">Escolha o vídeo da galeria do telefone. Ao gerar, o bruto vai para a renderização na nuvem da TV Cidade (não trava o telefone) e volta pronto com a tarja; o bruto é apagado do servidor ao terminar. Se a nuvem falhar, o editor oferece gerar neste aparelho. Vídeo de até 95 MB.</p>
         <input id="vInput" class="input-arquivo" type="file" accept="video/*" aria-label="Enviar vídeo bruto">
         <p class="v-info" id="vInfo">Nenhum vídeo escolhido ainda.</p>
         <p class="aviso-render" id="vAvisoGrande" hidden></p>
@@ -470,7 +470,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>4 · Gerar vídeo</h2>
-        <p class="ajuda" id="vAjudaGerar">Um toque gera o vídeo neste aparelho <strong>quadro a quadro, fora do tempo real</strong> (não é gravação da tela): mesmo se o aparelho engasgar, nenhum quadro se perde e o resultado sai liso, a <strong>30 fps constantes</strong>, com o áudio original, em <strong>MP4 padrão (H.264 + AAC)</strong> — roda no WhatsApp, no Instagram e no Facebook. Pode demorar mais que a duração do vídeo; é normal. Vídeo grande (4K/pesado) é reduzido automaticamente e o arquivo final sai com peso controlado para redes sociais. Ao terminar, ele salva na galeria e os destinos aparecem logo abaixo.</p>
+        <p class="ajuda" id="vAjudaGerar">Um toque envia o bruto e gera o vídeo <strong>na nuvem</strong>, sem travar este aparelho: volta em <strong>1 a 3 minutos</strong>, liso, com o áudio original, em <strong>MP4 padrão (H.264 + AAC)</strong> — roda no WhatsApp, no Instagram e no Facebook. Na primeira vez pede o seu PIN pessoal (fica guardado neste aparelho). A nuvem usa o vídeo inteiro, original, sem zoom manual. Se a nuvem falhar, o editor oferece gerar neste aparelho. Ao terminar, ele salva na galeria e os destinos aparecem logo abaixo.</p>
         <div class="slider-linha">
           <div class="cab"><span>Qualidade do vídeo</span></div>
           <div class="formatos" id="vQualidades" style="grid-template-columns:1fr 1fr">
@@ -1836,6 +1836,8 @@ var vCelular = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ""
 var V_TIMEOUT_PROGRESSO = vCelular ? 12000 : 30000; /* ms sem avançar = congelou */
 var vMotivoReserva = "";     /* por que caiu para o caminho reserva */
 var vGeracaoReserva = false; /* saída veio do MediaRecorder em tempo real */
+var vGeracaoNuvem = false;   /* saída veio da renderização na nuvem */
+var vNuvemAtivo = false, vNuvemCancelado = false;
 var vQualidade = vCelular ? 720 : 1080; /* celular: 720 padrão; PC: 1080 */
 var vVideoGrande = null;     /* análise de peso do vídeo bruto carregado */
 var vQualidadeAutomatica = vCelular; /* 720 escolhido pelo editor (celular/pesado) */
@@ -2426,7 +2428,9 @@ function finalizarGeracao(){
   vSaidaNome = nomeArquivoAutor(slugManchete(), vExt);
   $("vSaida").src = vSaidaUrl;
   $("vNomeArq").textContent = vSaidaNome + " · " + (blob.size/1048576).toFixed(1).replace(".", ",") + " MB";
-  var nota = vGeracaoReserva
+  var nota = vGeracaoNuvem
+    ? "Vídeo " + (vSaidaDim || "1080×1920") + " gerado na nuvem, com o áudio original. MP4 padrão (H.264 + AAC): roda no WhatsApp, no Instagram e no Facebook. O bruto foi apagado do servidor. "
+    : vGeracaoReserva
     ? "Vídeo " + (vSaidaDim || "720×1280") + " gerado em tempo real pelo caminho reserva deste aparelho. " +
       (vFormatoCompativel ? "MP4 padrão (H.264 + AAC): roda no WhatsApp, no Instagram e no Facebook. " : "")
     : (vSaidaDim ? "Vídeo " + vSaidaDim + " a 30 fps constantes, gerado quadro a quadro. " : "") +
@@ -2437,12 +2441,13 @@ function finalizarGeracao(){
   if (!vFormatoCompativel) nota = "Atenção: este aparelho gerou num formato que o WhatsApp pode não reproduzir (o vídeo fica parado). Salve na galeria e publique no Instagram/Facebook, ou gere de novo no Chrome atualizado.";
   var audioOk = !vSemAudio && vAudioPico > 0.02;
   if (vSemAudio) nota += " Atenção: o navegador não entregou a trilha de áudio original — este arquivo saiu SEM SOM. Gere de novo no Chrome atualizado.";
+  else if (vGeracaoNuvem) nota += "Confira o som no vídeo acima antes de publicar.";
   else if (audioOk) nota += " Áudio original incluído (sinal de som detectado durante a gravação).";
   else if (vAnalisador) nota += " Atenção: não detectei sinal de som durante a gravação. Toque no vídeo acima e confira o áudio antes de publicar; se o original tinha som, gere de novo.";
   else nota += " Trilha de áudio original capturada — confira o som no vídeo acima antes de publicar.";
   $("vNotaSaida").textContent = nota;
   $("vStatusSaida").hidden = true;
-  var problema = vSemAudio || !vFormatoCompativel || (!audioOk && !!vAnalisador);
+  var problema = !vGeracaoNuvem && (vSemAudio || !vFormatoCompativel || (!audioOk && !!vAnalisador));
   if (vSemAudio){
     confirmarVideo("Vídeo gerado SEM áudio",
       "O navegador não entregou o som original. Não publique assim — gere de novo no Chrome atualizado.", true);
@@ -3213,7 +3218,7 @@ async function gerarVideoWebCodecs(){
   return false;
 }
 
-async function gerarVideo(){
+async function gerarVideoNoAparelho(){
   if (!vCarregado){ toast("Envie o vídeo bruto primeiro."); return; }
   if (vGerando || vPreparando) return;
   vPreparando = true;
@@ -3426,8 +3431,174 @@ async function gerarVideo(){
     if (!vEl.ended) requestAnimationFrame(loopRender);
   })();
 }
+
+/* ===== renderização na nuvem (caminho principal, 13/12/2026) =====
+   O telefone só envia o bruto e baixa o pronto: quem renderiza é a
+   máquina gratuita do GitHub, via intermediário Cloudflare que guarda
+   o token (nenhum token neste navegador — só o PIN pessoal de cada
+   autor, digitado uma vez e guardado neste aparelho). O bruto é
+   apagado do servidor ao terminar e o pronto após o download (máx.
+   24h). Se a nuvem falhar, oferece o caminho neste aparelho sem
+   perder o rascunho. Autor não identificado não usa a nuvem. */
+var RENDER_URL = "https://tv-cidade-render.markosantonio99.workers.dev";
+var RENDER_MAX_BYTES = 95 * 1024 * 1024;
+
+function uiNuvem(pct, rotulo, aviso){
+  $("vBarra").style.width = pct + "%";
+  $("vPct").textContent = rotulo;
+  $("vRestante").textContent = "";
+  if (aviso) $("vAvisoRender").textContent = aviso;
+  $("vBtnGerar").textContent = rotulo;
+}
+function encerrarUiNuvem(){
+  vNuvemAtivo = false; vGerando = false; vPreparando = false;
+  $("vProgresso").hidden = true;
+  $("vBtnGerar").disabled = !vCarregado;
+  $("vBtnGerar").textContent = "Gerar vídeo";
+  $("vBtnPlay").disabled = !vCarregado;
+  $("vBtnUploadTopo").classList.remove("upload-travado");
+  $("vBtnTrocar").classList.remove("upload-travado");
+  desenharVideoPreview();
+}
+function falhaNuvem(msg){
+  encerrarUiNuvem();
+  statusAudioGeracao("⚠ " + msg, true);
+  if (confirm(msg + "\n\nGerar neste aparelho agora? (pode travar em vídeo pesado; o rascunho está guardado)"))
+    gerarVideoNoAparelho();
+  else toastLongo(msg + " Toque em Gerar vídeo para tentar de novo.");
+}
+
+async function gerarVideoNaNuvem(){
+  var pin = "";
+  try { pin = localStorage.getItem("pin-render-" + AUTOR.codigo) || ""; } catch(e){}
+  if (!pin){
+    pin = prompt("Digite o seu PIN de renderização, " + AUTOR.nome + " (só na primeira vez — fica guardado neste aparelho):") || "";
+    pin = pin.trim();
+    if (!pin){ toast("Sem o PIN não dá para gerar na nuvem. Peça o seu PIN ao Marcos."); return; }
+  }
+  vNuvemAtivo = true; vNuvemCancelado = false; vGeracaoNuvem = false;
+  vGerando = true; vPreparando = false;
+  $("vResultado").hidden = true;
+  $("vProgresso").hidden = false;
+  $("vBtnGerar").disabled = true;
+  $("vBtnPlay").disabled = true;
+  $("vBtnUploadTopo").classList.add("upload-travado");
+  $("vBtnTrocar").classList.add("upload-travado");
+  pedirWakeLock();
+  uiNuvem(2, "Enviando o vídeo… 0%",
+    "Enviando o bruto para a nuvem — não feche esta página. Depois a renderização leva de 1 a 3 minutos e o pronto baixa sozinho.");
+  $("vProgresso").scrollIntoView({ behavior:"smooth", block:"nearest" });
+
+  var form = new FormData();
+  form.append("video", vArquivo);
+  form.append("etiqueta", (vState.categoria || "TERESÓPOLIS").trim() || "TERESÓPOLIS");
+  form.append("manchete", (vState.manchete || "").trim());
+  form.append("autor", AUTOR.codigo);
+  form.append("width", String(vQualidade === 720 ? 720 : 1080));
+
+  var dados;
+  try {
+    dados = await new Promise(function(resolve, reject){
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", RENDER_URL + "/render");
+      xhr.setRequestHeader("X-Pin", pin);
+      xhr.timeout = 10 * 60 * 1000;
+      xhr.upload.onprogress = function(e){
+        if (e.lengthComputable)
+          uiNuvem(Math.max(2, Math.round(e.loaded / e.total * 40)),
+            "Enviando o vídeo… " + Math.round(e.loaded / e.total * 100) + "%");
+      };
+      xhr.onload = function(){
+        var d = null;
+        try { d = JSON.parse(xhr.responseText || "{}"); } catch(e){}
+        if (xhr.status >= 200 && xhr.status < 300 && d && d.job) resolve(d);
+        else reject({ status: xhr.status, erro: d && d.erro });
+      };
+      xhr.onerror = function(){ reject({ status: 0 }); };
+      xhr.ontimeout = function(){ reject({ status: -1 }); };
+      xhr.send(form);
+    });
+  } catch(e){
+    if (e && e.status === 401){
+      try { localStorage.removeItem("pin-render-" + AUTOR.codigo); } catch(err){}
+      falhaNuvem("PIN recusado pela nuvem. Confira o seu PIN com o Marcos e toque em Gerar vídeo para digitar de novo.");
+    } else if (e && e.status === 400){
+      falhaNuvem("A nuvem recusou o vídeo: " + (e.erro || "arquivo acima do limite de 95 MB") + ".");
+    } else if (e && e.status === -1){
+      falhaNuvem("O envio demorou demais e foi interrompido. Confira a internet e tente de novo.");
+    } else {
+      falhaNuvem("Não consegui falar com a nuvem" + (e && e.status ? " (erro " + e.status + ")" : " (sem internet?)") + ".");
+    }
+    return;
+  }
+  try { localStorage.setItem("pin-render-" + AUTOR.codigo, pin); } catch(e){}
+
+  uiNuvem(45, "Renderizando na nuvem (1 a 3 minutos)…",
+    "Renderizando na nuvem — o telefone está livre do esforço, mas não feche esta página: o pronto baixa sozinho quando ficar pronto.");
+  var falhasStatus = 0;
+  for (var i = 0; i < 72; i++){
+    await new Promise(function(r){ setTimeout(r, 5000); });
+    if (vNuvemCancelado){ encerrarUiNuvem(); toast("Geração na nuvem cancelada. Nada foi salvo neste aparelho."); return; }
+    var s = null;
+    try {
+      var rs = await fetch(RENDER_URL + "/status?job=" + encodeURIComponent(dados.job));
+      if (rs.ok) s = await rs.json();
+    } catch(e){ s = null; }
+    if (!s){
+      if (++falhasStatus >= 6){ falhaNuvem("Perdi o contato com a nuvem durante a renderização. O vídeo pode ter ficado pronto no servidor, mas expira em até 24h — gere de novo."); return; }
+      continue;
+    }
+    falhasStatus = 0;
+    if (s.status === "pronto" && s.download){
+      uiNuvem(92, "Pronto! Baixando o vídeo…");
+      try {
+        var rd = await fetch(RENDER_URL + s.download);
+        if (!rd.ok) throw new Error("download " + rd.status);
+        var blob = await rd.blob();
+        if (!blob.size) throw new Error("arquivo vazio");
+        vNuvemAtivo = false;
+        vGeracaoNuvem = true; vGeracaoReserva = false;
+        vExt = "mp4"; vFormatoCompativel = true; vSemAudio = false;
+        vSaidaDim = vQualidade === 720 ? "720×1280" : "1080×1920";
+        vBlobPronto = blob; vChunks = []; vCancelado = false; vErroGeracao = "";
+        finalizarGeracao();
+      } catch(e){
+        falhaNuvem("O vídeo ficou pronto na nuvem, mas o download falhou neste aparelho.");
+      }
+      return;
+    }
+    uiNuvem(Math.min(90, 45 + i), "Renderizando na nuvem (1 a 3 minutos)…");
+  }
+  falhaNuvem("A renderização na nuvem demorou mais de 6 minutos. Gere de novo — se repetir, avise o Marcos.");
+}
+
+async function gerarVideo(){
+  if (!vCarregado){ toast("Envie o vídeo bruto primeiro."); return; }
+  if (vGerando || vPreparando) return;
+  vGeracaoNuvem = false;
+  if (!AUTOR.identificado || !vArquivo){
+    if (!AUTOR.identificado)
+      toastLongo("Sem o link pessoal (?autor=) a nuvem não é usada — gerando neste aparelho.");
+    gerarVideoNoAparelho();
+    return;
+  }
+  if (vArquivo.size > RENDER_MAX_BYTES){
+    var msg = "Este vídeo tem " + fmtMB(vArquivo.size) + " e o limite da nuvem é 95 MB. Grave/exporte mais curto ou mais leve e envie de novo.";
+    statusAudioGeracao("⚠ " + msg, true);
+    if (confirm(msg + "\n\nGerar neste aparelho mesmo assim? (vídeo pesado pode travar)"))
+      gerarVideoNoAparelho();
+    else toastLongo(msg);
+    return;
+  }
+  if (vState.zoom > 1.01 &&
+      !confirm("Na nuvem o vídeo entra inteiro, original, sem o zoom manual do enquadramento.\n\nOK = gerar na nuvem sem zoom. Cancelar = gerar neste aparelho com o zoom."))
+  { gerarVideoNoAparelho(); return; }
+  gerarVideoNaNuvem();
+}
+
 $("vBtnGerar").addEventListener("click", gerarVideo);
 $("vBtnCancelar").addEventListener("click", function(){
+  if (vNuvemAtivo){ vNuvemCancelado = true; statusAudioGeracao("Cancelando… o vídeo bruto é apagado do servidor ao fim da renderização.", true); return; }
   if (!vGerando) return;
   vCancelado = true;
   vEl.pause();
