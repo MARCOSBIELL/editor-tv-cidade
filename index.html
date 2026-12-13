@@ -1830,7 +1830,10 @@ function aplicarPesoVideo(){
 
 /* Tarja radar aprovada: barra fina azul desce em 0,5s, radar pulsa atrás
    dela depois de descer e até recolher, fica 10s, recolhe em 0,6s e a
-   logo (no eixo da barra) sobe ao canto superior como marca d'água. */
+   logo (no eixo da barra) sobe ao canto superior como marca d'água.
+   Marca d'água (Marcos, 13/12/2026): bolinha um pouco menor com o nome
+   "TV Cidade" embaixo — na fase inicial o nome já está na tarja, então
+   não duplica; o nome embaixo só aparece quando a tarja recolhe. */
 function desenharTarjaAnimada(ctx, t, dur){
   var bx = 56, bw = 64, bh = 330, ponta = 38, cx = bx + bw/2;
   var pD = easeOutCubic(clamp01(t / 0.5));
@@ -1839,8 +1842,8 @@ function desenharTarjaAnimada(ctx, t, dur){
   var pR = easeInOut(pRbruto);
   var descida = -(1 - pD) * (bh + ponta);
   var offsetBarra = descida - pR * (bh + ponta);
-  var dLogo = lerp(154, 96, pR);
-  var cyLogo = lerp(bh + ponta + 20 + 77 + descida, 96, pR);
+  var dLogo = lerp(154, 84, pR);
+  var cyLogo = lerp(bh + ponta + 20 + 77 + descida, 84, pR);
 
   /* radar azul atrás da barra e da logo */
   if (pD >= 0.999 && pRbruto < 1){
@@ -1872,11 +1875,23 @@ function desenharTarjaAnimada(ctx, t, dur){
     ctx.restore();
   }
 
-  /* logo centralizada no eixo da barra; depois, marca d'água */
+  /* logo centralizada no eixo da barra; depois, marca d'água menor com
+     o nome "TV Cidade" embaixo, surgindo conforme a tarja recolhe */
   if (logo.complete && logo.naturalWidth){
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 4;
     ctx.drawImage(logo, cx - dLogo/2, cyLogo - dLogo/2, dLogo, dLogo);
+    ctx.restore();
+  }
+  if (pR > 0){
+    ctx.save();
+    ctx.globalAlpha = pR;
+    ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 10; ctx.shadowOffsetY = 2;
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "500 34px Inter, sans-serif";
+    try { ctx.letterSpacing = "1px"; } catch(e){}
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText("TV Cidade", cx, cyLogo + dLogo/2 + 10);
     ctx.restore();
   }
 }
