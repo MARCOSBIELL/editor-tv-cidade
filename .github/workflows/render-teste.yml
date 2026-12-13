@@ -1,0 +1,75 @@
+name: Render teste TV Cidade
+
+# Protótipo autorizado em 13/12/2026: medir render FFmpeg 1080x1920 no runner
+# gratuito. Disparo manual; o push só existe na branch de teste e só quando
+# este arquivo muda (quem dispara é quem já tem escrita no repositório).
+# Nenhum material do Daniel, nenhum segredo, nenhuma entrada arbitrária.
+on:
+  workflow_dispatch:
+  push:
+    branches: [teste-render-actions]
+    paths: [".github/workflows/render-teste.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: teste-render-actions
+
+      - name: Instalar FFmpeg e fonte Bebas Neue
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          curl -fsSL -o /tmp/BebasNeue-Regular.ttf \
+            https://github.com/google/fonts/raw/main/ofl/bebasneue/BebasNeue-Regular.ttf
+          ffmpeg -version | head -1
+          nproc; free -m | head -2
+
+      - name: Renderizar vídeo de teste 15s 1080x1920
+        run: |
+          mkdir -p render-teste
+          printf 'T\nV\n\nC\nI\nD\nA\nD\nE\n' > /tmp/tarja.txt
+          INICIO=$(date +%s)
+          ffmpeg -y -hide_banner -loglevel error \
+            -f lavfi -i "gradients=s=1080x1920:c0=0x1457A7:c1=0x00AEEF:c2=0x0B2A52:c3=0x5BB5DC:speed=0.02:d=15:r=30" \
+            -f lavfi -i "sine=frequency=440:d=15" \
+            -filter_complex "\
+          [0:v]drawbox=x=0:y=1320:w=1080:h=600:color=black@0.35:t=fill,\
+          drawbox=x=56:y=0:w=72:h=1920:color=0x20469B@0.92:t=fill,\
+          drawtext=fontfile=/tmp/BebasNeue-Regular.ttf:textfile=/tmp/tarja.txt:fontsize=44:line_spacing=6:fontcolor=white:x=92-text_w/2:y=960-text_h/2,\
+          drawbox=x=72:y=1420:w=300:h=64:color=0xCF2F23:t=fill,\
+          drawtext=fontfile=/tmp/BebasNeue-Regular.ttf:text='TESTE DE RENDER':fontsize=44:fontcolor=white:x=96:y=1432,\
+          drawtext=fontfile=/tmp/BebasNeue-Regular.ttf:text='MANCHETE DE TESTE':fontsize=92:fontcolor=white:x=72:y=1530,\
+          drawtext=fontfile=/tmp/BebasNeue-Regular.ttf:text='RENDERIZADO NO GITHUB ACTIONS':fontsize=92:fontcolor=white:x=72:y=1636[v]" \
+            -map "[v]" -map 1:a -t 15 -r 30 \
+            -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p \
+            -c:a aac -b:a 128k -movflags +faststart \
+            render-teste/render-teste-1080x1920.mp4
+          FIM=$(date +%s)
+          echo "render_segundos=$((FIM-INICIO))" | tee render-teste/tempos.txt
+          ffprobe -v error -show_entries format=duration,size \
+            -show_entries stream=codec_name,width,height,r_frame_rate \
+            -of default=noprint_wrappers=1 render-teste/render-teste-1080x1920.mp4 \
+            | tee -a render-teste/tempos.txt
+          ls -la render-teste/
+
+      - name: Publicar resultado como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-teste-tv-cidade
+          path: render-teste/
+          retention-days: 7
+
+      - name: Commitar resultado na branch de teste (download público do protótipo)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add render-teste/
+          git commit -m "Resultado do teste de render (run ${{ github.run_id }})" || echo "sem mudancas"
+          git push origin HEAD:teste-render-actions
