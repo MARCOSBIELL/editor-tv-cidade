@@ -340,7 +340,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
         <p class="ajuda">Para posicionar arrastando, toque em “Ajustar enquadramento da foto” junto à prévia. Suba a manchete se ela cair sobre um rosto.</p>
         <div class="slider-linha">
           <div class="cab"><span>Zoom da foto</span><output id="outZoom">100%</output></div>
-          <input type="range" id="fZoom" min="100" max="300" value="100" aria-label="Zoom da foto">
+          <input type="range" id="fZoom" min="100" max="400" value="100" aria-label="Zoom da foto">
         </div>
         <div class="slider-linha">
           <div class="cab"><span>Posição da manchete</span><output id="outPos">normal</output></div>
@@ -451,10 +451,10 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>3 · Enquadramento</h2>
-        <p class="ajuda">O vídeo é ajustado para o formato vertical. Para posicionar arrastando, toque em “Ajustar enquadramento do vídeo” junto à prévia, e suba a manchete se ela cair sobre um rosto.</p>
+        <p class="ajuda">O vídeo entra original, inteiro, sem zoom automático — o zoom é só manual, se quiser preencher a tela. Para posicionar arrastando, toque em “Ajustar enquadramento do vídeo” junto à prévia, e suba a manchete se ela cair sobre um rosto.</p>
         <div class="slider-linha">
           <div class="cab"><span>Zoom do vídeo</span><output id="vOutZoom">100%</output></div>
-          <input type="range" id="vZoom" min="100" max="300" value="100" aria-label="Zoom do vídeo">
+          <input type="range" id="vZoom" min="100" max="400" value="100" aria-label="Zoom do vídeo">
         </div>
         <div class="slider-linha">
           <div class="cab"><span>Posição da manchete</span><output id="vOutPos">normal</output></div>
@@ -661,7 +661,7 @@ function restaurarRascunho(){
     vState.manchete = r.video.manchete || "";
     vState.fonteNoticia = r.video.fonteNoticia || "";
     vState.fonteImagens = r.video.fonteImagens || "";
-    vState.zoom = limitarNum(r.video.zoom, 1, 3, 1);
+    vState.zoom = limitarNum(r.video.zoom, 1, 4, 1);
     vState.ox = limitarNum(r.video.ox, -1, 1, 0);
     vState.oy = limitarNum(r.video.oy, -1, 1, 0);
     vState.pos = limitarNum(r.video.pos, 0, 100, 0);
@@ -693,7 +693,7 @@ function restaurarRascunho(){
       var f = { img:img, url:url, nome:d.nome || "foto.jpg", exemplo:!!d.exemplo,
         mancheteOn:d.mancheteOn !== false, categoria:d.categoria || "",
         manchete:d.manchete || "", fonteNoticia:d.fonteNoticia || "",
-        fonteImagens:d.fonteImagens || "", zoom:limitarNum(d.zoom, 1, 3, 1),
+        fonteImagens:d.fonteImagens || "", zoom:limitarNum(d.zoom, 1, 4, 1),
         ox:limitarNum(d.ox, -1, 1, 0), oy:limitarNum(d.oy, -1, 1, 0),
         pos:limitarNum(d.pos, 0, 100, 0),
         _mini:d.exemplo ? null : d.mini, _miniDim:d.miniDim || 0,
@@ -797,15 +797,32 @@ function quebrarTexto(ctx, texto, maxW){
   return linhas;
 }
 
+/* MÍDIA ENTRA ORIGINAL, SEM ZOOM AUTOMÁTICO (Marcos, 13/12/2026): o
+   enquadramento inicial é "contain" — quadro inteiro como foi gravado,
+   sem corte nas bordas. Se a proporção difere do formato de saída, o
+   restante é fundo degradê azul TV Cidade discreto (sem letterbox
+   borrado). Zoom só manual, pelo controle/pinça, para quem quiser
+   preencher. Antes era "cover" (Math.max), que ampliava e cortava
+   escondido já ao carregar. */
+function fundoMidia(ctx, W, H){
+  var g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,"#1d3a73"); g.addColorStop(1,"#101f42");
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+}
+function limitarPosicao(v, tamanho, total){
+  var lo = Math.min(0, total - tamanho), hi = Math.max(0, total - tamanho);
+  return Math.min(hi, Math.max(lo, v));
+}
+
 function desenharFoto(ctx, W, H, foto){
-  ctx.fillStyle = "#16233f"; ctx.fillRect(0,0,W,H);
+  fundoMidia(ctx, W, H);
   if (!foto || !foto.img) return;
   var img = foto.img, di = dimsImg(img);
   if (!di.w) return;
-  var escala = Math.max(W/di.w, H/di.h) * foto.zoom;
+  var escala = Math.min(W/di.w, H/di.h) * foto.zoom;
   var dw = di.w*escala, dh = di.h*escala;
   var x = (W-dw)/2 + foto.ox*W, y = (H-dh)/2 + foto.oy*H;
-  x = Math.min(0, Math.max(W-dw, x)); y = Math.min(0, Math.max(H-dh, y));
+  x = limitarPosicao(x, dw, W); y = limitarPosicao(y, dh, H);
   ctx.drawImage(img, x, y, dw, dh);
 }
 
@@ -1071,7 +1088,7 @@ function ligarGestosPrevia(c, op){
       var p = Array.from(ponteiros.values());
       var d = Math.hypot(p[0].x-p[1].x, p[0].y-p[1].y);
       var meio = { x:(p[0].x+p[1].x)/2, y:(p[0].y+p[1].y)/2 };
-      s.zoom = Math.min(3, Math.max(1, zoom0 * d / dist0));
+      s.zoom = Math.min(4, Math.max(1, zoom0 * d / dist0));
       if (meio0){ s.ox += (meio.x-meio0.x)/r.width; s.oy += (meio.y-meio0.y)/r.height; }
       meio0 = meio;
       op.aoMudar(true);
@@ -1903,12 +1920,12 @@ function desenharQuadroVideo(ctx, W, H, t){
   ctx.save();
   ctx.scale(W/1080, W/1080);
   var LW = 1080, LH = 1920;
-  ctx.fillStyle = "#16233f"; ctx.fillRect(0, 0, LW, LH);
+  fundoMidia(ctx, LW, LH);
   if (vCarregado && vEl.readyState >= 2 && vEl.videoWidth){
-    var escala = Math.max(LW/vEl.videoWidth, LH/vEl.videoHeight) * vState.zoom;
+    var escala = Math.min(LW/vEl.videoWidth, LH/vEl.videoHeight) * vState.zoom;
     var dw = vEl.videoWidth*escala, dh = vEl.videoHeight*escala;
     var x = (LW-dw)/2 + vState.ox*LW, y = (LH-dh)/2 + vState.oy*LH;
-    x = Math.min(0, Math.max(LW-dw, x)); y = Math.min(0, Math.max(LH-dh, y));
+    x = limitarPosicao(x, dw, LW); y = limitarPosicao(y, dh, LH);
     /* vídeo grande (4K): desenha só o recorte visível, já reduzido ao
        tamanho da prévia — não escala o quadro inteiro a cada desenho */
     if (dw >= LW && dh >= LH)
@@ -1971,6 +1988,10 @@ $("vInput").addEventListener("change", function(e){
   e.target.value = "";
   if (!arq || vGerando) return;
   vArquivo = arq; vWcIndisponivel = false; vMotivoReserva = ""; vBytesCache = null; vVideoGrande = null;
+  /* vídeo novo entra ORIGINAL (Marcos, 13/12/2026): sem zoom nem
+     deslocamento herdados do vídeo/rascunho anterior */
+  vState.zoom = 1; vState.ox = 0; vState.oy = 0;
+  if (typeof sincronizarSlidersVideo === "function") sincronizarSlidersVideo();
   $("vAvisoGrande").hidden = true; $("vAvisoGrande").textContent = "";
   if (vUrl) URL.revokeObjectURL(vUrl);
   vUrl = URL.createObjectURL(arq);
@@ -2226,17 +2247,17 @@ function criarCacheOverlay(W, H){
   return { texto:texto, topo:topo, escala:escala };
 }
 function desenharQuadroOffline(ctx, W, H, t, cache, fonte, rotacao){
-  ctx.fillStyle = "#16233f"; ctx.fillRect(0, 0, W, H);
+  fundoMidia(ctx, W, H);
   fonte = fonte || vEl;
   var fw = fonte.displayWidth || fonte.videoWidth || fonte.width || 0;
   var fh = fonte.displayHeight || fonte.videoHeight || fonte.height || 0;
   if (fw && fh){
     var troca = rotacao === 90 || rotacao === 270;
     var ew = troca ? fh : fw, eh = troca ? fw : fh;
-    var escala = Math.max(W / ew, H / eh) * vState.zoom;
+    var escala = Math.min(W / ew, H / eh) * vState.zoom;
     var dw = ew * escala, dh = eh * escala;
     var x = (W - dw) / 2 + vState.ox * W, y = (H - dh) / 2 + vState.oy * H;
-    x = Math.min(0, Math.max(W - dw, x)); y = Math.min(0, Math.max(H - dh, y));
+    x = limitarPosicao(x, dw, W); y = limitarPosicao(y, dh, H);
     if (!rotacao){
       /* fonte grande (4K): só o recorte visível entra, já reduzido ao
          tamanho de saída — o quadro inteiro nunca é escalado à toa */
