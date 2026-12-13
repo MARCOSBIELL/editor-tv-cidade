@@ -815,7 +815,7 @@ function desenharTarja(ctx, W){
   ctx.fillStyle = "#ffffff"; ctx.fillRect(bx, bh, bw, ponta);
   ctx.save();
   ctx.translate(bx + bw/2, bh/2);
-  ctx.rotate(-Math.PI/2);
+  ctx.rotate(-Math.PI/2); /* nome lido de BAIXO PARA CIMA (Marcos, 13/12/2026) */
   ctx.fillStyle = "#ffffff";
   ctx.font = "500 46px Inter, sans-serif";
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -843,10 +843,13 @@ function desenharTexto(ctx, W, H, foto, fmt){
      manchete + fontes termina 430px acima do rodapé, fora da faixa onde o
      Instagram põe foto de perfil, @tvcidadecanal9 e legenda; a largura
      reserva 170px à direita para a coluna de botões (curtir/comentar).
-     Margem esquerda de 72px: a foto de perfil não cobre a etiqueta. */
+     No feed 4:5 o bloco termina 200px acima do rodapé, fora do canto
+     inferior esquerdo onde o Instagram põe os avatares de colaboração
+     (print do Natal Iluminado: cobriam a última linha da manchete), e a
+     largura reserva 120px à direita. Margem esquerda de 72px. */
   var margem = 72;
-  var maxW = W - margem*2 - (fmt === "story" ? 170 : 0);
-  var base = H - (fmt === "story" ? 430 : 64) - foto.pos*4.2; /* pos 0..100 sobe até 420px */
+  var maxW = fmt === "story" ? W - margem*2 - 170 : W - margem - 120;
+  var base = H - (fmt === "story" ? 430 : 200) - foto.pos*4.2; /* pos 0..100 sobe até 420px */
 
   /* mede de baixo para cima: fontes, manchete, etiqueta */
   var fonteH = fontes.length ? fontes.length*38 + 14 : 0;
@@ -996,12 +999,12 @@ function desenhar(){
   renderArte(c, atual(), fmt, 0.5, sel === 0);
   if (sel === 0 && $("fSegura").checked){ /* moldura-guia só na capa; foto limpa aparece limpa na prévia */
     var ctx = c.getContext("2d"), W = FORMATOS[fmt].w, H = FORMATOS[fmt].h;
-    var topo = fmt === "story" ? 250 : 56, base = fmt === "story" ? 430 : 56;
+    var topo = fmt === "story" ? 250 : 56, base = fmt === "story" ? 430 : 200;
     ctx.save(); ctx.scale(0.5, 0.5);
     ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 3; ctx.setLineDash([16,12]);
     /* guia coerente com a área segura: rodapé livre p/ @ e legenda do
        Instagram e coluna direita livre p/ os botões */
-    ctx.strokeRect(36, topo, W-72-(fmt === "story" ? 170 : 0), H-topo-base);
+    ctx.strokeRect(36, topo, fmt === "story" ? W-72-170 : W-36-120, H-topo-base);
     ctx.setLineDash([]);
     ctx.font = "700 26px Inter, sans-serif"; ctx.textAlign = "right";
     ctx.fillStyle = "rgba(0,0,0,.55)";
@@ -1866,7 +1869,7 @@ function desenharTarjaAnimada(ctx, t, dur){
     ctx.fillStyle = "#ffffff"; ctx.fillRect(bx, offsetBarra + bh, bw, ponta);
     ctx.save();
     ctx.translate(cx, offsetBarra + bh/2);
-    ctx.rotate(-Math.PI/2);
+    ctx.rotate(-Math.PI/2); /* nome lido de BAIXO PARA CIMA (Marcos, 13/12/2026) */
     ctx.fillStyle = "#ffffff";
     ctx.font = "500 44px Inter, sans-serif";
     try { ctx.letterSpacing = "1px"; } catch(e){}
