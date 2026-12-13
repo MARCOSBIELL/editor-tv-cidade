@@ -575,7 +575,7 @@ var AUTOR = (function(){
     : { codigo:"nao-identificado", nome:"não identificado", slug:"nao-identificado", identificado:false };
 })();
 function mostrarAutorFixo(){
-  var texto = "Produzindo como: " + AUTOR.nome;
+  var texto = "Produzindo como: " + AUTOR.nome + " · editor v3";
   ["autorFixo","autorGate"].forEach(function(id){
     var el = $(id); if (!el) return;
     el.textContent = texto;
@@ -3462,19 +3462,20 @@ function encerrarUiNuvem(){
 }
 function falhaNuvem(msg){
   encerrarUiNuvem();
-  statusAudioGeracao("⚠ " + msg, true);
-  if (confirm(msg + "\n\nGerar neste aparelho agora? (pode travar em vídeo pesado; o rascunho está guardado)"))
-    gerarVideoNoAparelho();
-  else toastLongo(msg + " Toque em Gerar vídeo para tentar de novo.");
+  var completo = "⚠ " + msg + " Toque em Gerar vídeo para tentar de novo na nuvem. (Não gere neste aparelho: ele pode travar. O rascunho está guardado.)";
+  statusAudioGeracao(completo, true);
+  toastLongo(completo);
+  var el = $("vAudioStatus");
+  if (el) el.scrollIntoView({ behavior:"smooth", block:"center" });
 }
 
 async function gerarVideoNaNuvem(){
   var pin = "";
   try { pin = localStorage.getItem("pin-render-" + AUTOR.codigo) || ""; } catch(e){}
   if (!pin){
-    pin = prompt("Digite o seu PIN de renderização, " + AUTOR.nome + " (só na primeira vez — fica guardado neste aparelho):") || "";
-    pin = pin.trim();
-    if (!pin){ toast("Sem o PIN não dá para gerar na nuvem. Peça o seu PIN ao Marcos."); return; }
+    pin = prompt("Digite o seu PIN de renderização, " + AUTOR.nome + " — são 6 números, só dígitos (só na primeira vez; fica guardado neste aparelho):") || "";
+    pin = pin.replace(/\D/g, "");
+    if (pin.length !== 6){ var mPin = "PIN incompleto: são 6 números. Toque em Gerar vídeo e digite os 6 números do seu PIN."; statusAudioGeracao("⚠ " + mPin, true); toastLongo(mPin); return; }
   }
   vNuvemAtivo = true; vNuvemCancelado = false; vGeracaoNuvem = false;
   vGerando = true; vPreparando = false;
@@ -3521,7 +3522,7 @@ async function gerarVideoNaNuvem(){
   } catch(e){
     if (e && e.status === 401){
       try { localStorage.removeItem("pin-render-" + AUTOR.codigo); } catch(err){}
-      falhaNuvem("PIN recusado pela nuvem. Confira o seu PIN com o Marcos e toque em Gerar vídeo para digitar de novo.");
+      falhaNuvem("PIN recusado — confira os 6 números com o Marcos.");
     } else if (e && e.status === 400){
       falhaNuvem("A nuvem recusou o vídeo: " + (e.erro || "arquivo acima do limite de 95 MB") + ".");
     } else if (e && e.status === -1){
@@ -3585,13 +3586,11 @@ async function gerarVideo(){
   if (vArquivo.size > RENDER_MAX_BYTES){
     var msg = "Este vídeo tem " + fmtMB(vArquivo.size) + " e o limite da nuvem é 95 MB. Grave/exporte mais curto ou mais leve e envie de novo.";
     statusAudioGeracao("⚠ " + msg, true);
-    if (confirm(msg + "\n\nGerar neste aparelho mesmo assim? (vídeo pesado pode travar)"))
-      gerarVideoNoAparelho();
-    else toastLongo(msg);
+    toastLongo(msg + " Não gere neste aparelho: vídeo pesado pode travar.");
     return;
   }
   if (vState.zoom > 1.01 &&
-      !confirm("Na nuvem o vídeo entra inteiro, original, sem o zoom manual do enquadramento.\n\nOK = gerar na nuvem sem zoom. Cancelar = gerar neste aparelho com o zoom."))
+      !confirm("Você deu zoom manual no enquadramento. Na nuvem o vídeo entra inteiro, original, sem esse zoom.\n\nOK = gerar na NUVEM (recomendado, não trava).\nCancelar = gerar NESTE APARELHO com o zoom (pode travar)."))
   { gerarVideoNoAparelho(); return; }
   gerarVideoNaNuvem();
 }
