@@ -575,7 +575,7 @@ var AUTOR = (function(){
     : { codigo:"nao-identificado", nome:"não identificado", slug:"nao-identificado", identificado:false };
 })();
 function mostrarAutorFixo(){
-  var texto = "Produzindo como: " + AUTOR.nome + " · editor v3";
+  var texto = "Produzindo como: " + AUTOR.nome + " · editor v4";
   ["autorFixo","autorGate"].forEach(function(id){
     var el = $(id); if (!el) return;
     el.textContent = texto;
@@ -3440,7 +3440,9 @@ async function gerarVideoNoAparelho(){
    apagado do servidor ao terminar e o pronto após o download (máx.
    24h). Se a nuvem falhar, oferece o caminho neste aparelho sem
    perder o rascunho. Autor não identificado não usa a nuvem. */
-var RENDER_URL = "https://tv-cidade-render.markosantonio99.workers.dev";
+var RENDER_URLS = ["https://tv-cidade-render.pages.dev",
+                   "https://tv-cidade-render.markosantonio99.workers.dev"];
+var RENDER_URL = RENDER_URLS[0];
 var RENDER_MAX_BYTES = 95 * 1024 * 1024;
 
 function uiNuvem(pct, rotulo, aviso){
@@ -3498,10 +3500,10 @@ async function gerarVideoNaNuvem(){
   form.append("width", String(vQualidade === 720 ? 720 : 1080));
 
   var dados;
-  try {
-    dados = await new Promise(function(resolve, reject){
+  async function enviarParaNuvem(base){
+    return new Promise(function(resolve, reject){
       var xhr = new XMLHttpRequest();
-      xhr.open("POST", RENDER_URL + "/render");
+      xhr.open("POST", base + "/render");
       xhr.setRequestHeader("X-Pin", pin);
       xhr.timeout = 10 * 60 * 1000;
       xhr.upload.onprogress = function(e){
@@ -3519,6 +3521,18 @@ async function gerarVideoNaNuvem(){
       xhr.ontimeout = function(){ reject({ status: -1 }); };
       xhr.send(form);
     });
+  }
+  try {
+    try {
+      dados = await enviarParaNuvem(RENDER_URLS[0]);
+      RENDER_URL = RENDER_URLS[0];
+    } catch(e1){
+      if (!e1 || (e1.status !== 0 && e1.status !== -1)) throw e1;
+      uiNuvem(2, "Tentando outro caminho para a nuvem…",
+        "O primeiro caminho não respondeu neste aparelho — tentando o endereço reserva, sem você fazer nada.");
+      dados = await enviarParaNuvem(RENDER_URLS[1]);
+      RENDER_URL = RENDER_URLS[1];
+    }
   } catch(e){
     if (e && e.status === 401){
       try { localStorage.removeItem("pin-render-" + AUTOR.codigo); } catch(err){}
