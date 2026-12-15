@@ -479,6 +479,8 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
           </div>
         </div>
         <button class="btn-gerar" id="vBtnGerar" type="button" disabled>Gerar vídeo</button>
+        <button class="btn-sec" id="vBtnDiagnosticoNuvem" type="button" style="margin-top:10px">Testar envio para a nuvem</button>
+        <pre id="vDiagnosticoNuvem" class="aviso-render" hidden style="white-space:pre-wrap;word-break:break-word;text-align:left;font:12px/1.45 monospace"></pre>
         <div id="vProgresso" class="progresso" hidden>
           <div class="trilho"><div class="barra" id="vBarra"></div></div>
           <div class="rotulo"><span id="vPct">0%</span><span id="vRestante"></span></div>
@@ -575,7 +577,7 @@ var AUTOR = (function(){
     : { codigo:"nao-identificado", nome:"não identificado", slug:"nao-identificado", identificado:false };
 })();
 function mostrarAutorFixo(){
-  var texto = "Produzindo como: " + AUTOR.nome + " · editor v5";
+  var texto = "Produzindo como: " + AUTOR.nome + " · editor v6";
   ["autorFixo","autorGate"].forEach(function(id){
     var el = $(id); if (!el) return;
     el.textContent = texto;
@@ -3472,10 +3474,155 @@ function falhaNuvem(msg){
   if (el) el.scrollIntoView({ behavior:"smooth", block:"center" });
 }
 
+function detalheArquivoNuvem(){
+  if (!vArquivo) return "arquivo: nenhum";
+  var ext = (vArquivo.name || "").split(".").pop() || "?";
+  return "arquivo: " + fmtMB(vArquivo.size) + " · ." + ext.toLowerCase() +
+    " · tipo " + (vArquivo.type || "não informado") +
+    " · " + (vEl.videoWidth || "?") + "×" + (vEl.videoHeight || "?") +
+    " · duração " + fmtTempo(duracaoVideo()) +
+    " · saída " + (vQualidade === 720 ? "720×1280" : "1080×1920") +
+    " · zoom " + Math.round((vState.zoom || 1) * 100) + "%";
+}
+function lerTrechoArquivo(blob, inicio, fim){
+  var trecho = blob.slice(inicio, fim);
+  if (trecho.arrayBuffer) return trecho.arrayBuffer();
+  return new Promise(function(resolve, reject){
+    var leitor = new FileReader();
+    leitor.onload = function(){ resolve(leitor.result); };
+    leitor.onerror = function(){ reject(leitor.error || new Error("leitura")); };
+    leitor.readAsArrayBuffer(trecho);
+  });
+}
+async function validarLeituraArquivo(){
+  if (!vArquivo || !vArquivo.size) throw new Error("arquivo vazio");
+  var tamanho = vArquivo.size;
+  var pontos = [0, Math.max(0, Math.floor(tamanho / 2) - 32768), Math.max(0, tamanho - 65536)];
+  for (var i = 0; i < pontos.length; i++){
+    var inicio = pontos[i], fim = Math.min(tamanho, inicio + 65536);
+    var buf = await lerTrechoArquivo(vArquivo, inicio, fim);
+    if (!buf || buf.byteLength !== fim - inicio)
+      throw new Error("leitura incompleta em " + inicio);
+  }
+  return true;
+}
+function criarFormNuvem(arquivo){
+  /* FormData novo em TODA tentativa: reutilizar o mesmo objeto após um
+     erro de rede pode carregar estado do envio anterior em alguns
+     navegadores Android. Campos pequenos primeiro, vídeo por último e
+     nome simples, sem depender do nome original do arquivo. */
+  var form = new FormData();
+  form.append("autor", AUTOR.codigo);
+  form.append("etiqueta", (vState.categoria || "TERESÓPOLIS").trim() || "TERESÓPOLIS");
+  form.append("manchete", (vState.manchete || "").trim());
+  form.append("width", String(vQualidade === 720 ? 720 : 1080));
+  form.append("video", arquivo, "entrada.mp4");
+  return form;
+}
+function enviarMultipartNuvem(base, form, pin, aoProgresso){
+  return new Promise(function(resolve, reject){
+    var xhr = new XMLHttpRequest();
+    var inicio = Date.now(), enviado = 0, total = 0, ultimoProgresso = 0;
+    function detalhe(status, erro){
+      return { status: status, erro: erro || "", base: base,
+        segundos: Math.max(0, (Date.now() - inicio) / 1000),
+        enviado: enviado, total: total,
+        pct: total ? Math.round(enviado / total * 100) : 0,
+        readyState: xhr.readyState };
+    }
+    xhr.open("POST", base + "/render");
+    xhr.setRequestHeader("X-Pin", pin);
+    xhr.timeout = 15 * 60 * 1000;
+    xhr.upload.onprogress = function(e){
+      enviado = e.loaded || enviado;
+      if (e.lengthComputable) total = e.total;
+      ultimoProgresso = Date.now();
+      if (aoProgresso) aoProgresso(enviado, total);
+    };
+    xhr.onload = function(){
+      var d = null;
+      try { d = JSON.parse(xhr.responseText || "{}"); } catch(e){}
+      if (xhr.status >= 200 && xhr.status < 300 && d && d.job) resolve(d);
+      else reject(detalhe(xhr.status, d && d.erro));
+    };
+    xhr.onerror = function(){ reject(detalhe(0, "erro de rede do navegador")); };
+    xhr.ontimeout = function(){ reject(detalhe(-1, "tempo esgotado")); };
+    xhr.onabort = function(){ reject(detalhe(-2, "envio interrompido")); };
+    try { xhr.send(form); }
+    catch(e){ reject(detalhe(-3, e && e.name ? e.name : "falha ao iniciar envio")); }
+  });
+}
+function enviarRawNuvem(base, pin, aoProgresso){
+  return new Promise(function(resolve, reject){
+    var xhr = new XMLHttpRequest();
+    var inicio = Date.now(), enviado = 0, total = vArquivo ? vArquivo.size : 0;
+    function detalhe(status, erro){
+      return { status: status, erro: erro || "", base: base, via: "raw",
+        segundos: Math.max(0, (Date.now() - inicio) / 1000),
+        enviado: enviado, total: total,
+        pct: total ? Math.round(enviado / total * 100) : 0,
+        readyState: xhr.readyState };
+    }
+    xhr.open("POST", base + "/render-raw");
+    xhr.setRequestHeader("X-Pin", pin);
+    xhr.setRequestHeader("X-Autor", AUTOR.codigo);
+    xhr.setRequestHeader("X-Etiqueta", encodeURIComponent((vState.categoria || "TERESÓPOLIS").trim() || "TERESÓPOLIS"));
+    xhr.setRequestHeader("X-Manchete", encodeURIComponent((vState.manchete || "").trim()));
+    xhr.setRequestHeader("X-Width", String(vQualidade === 720 ? 720 : 1080));
+    xhr.setRequestHeader("X-Job-Id", window.__tvCidadeJobId || "");
+    xhr.setRequestHeader("Content-Type", vArquivo.type || "video/mp4");
+    xhr.timeout = 15 * 60 * 1000;
+    xhr.upload.onprogress = function(e){
+      enviado = e.loaded || enviado;
+      if (e.lengthComputable) total = e.total;
+      if (aoProgresso) aoProgresso(enviado, total);
+    };
+    xhr.onload = function(){
+      var d = null;
+      try { d = JSON.parse(xhr.responseText || "{}"); } catch(e){}
+      if (xhr.status >= 200 && xhr.status < 300 && d && d.job) resolve(d);
+      else reject(detalhe(xhr.status, d && d.erro));
+    };
+    xhr.onerror = function(){ reject(detalhe(0, "erro de rede do navegador")); };
+    xhr.ontimeout = function(){ reject(detalhe(-1, "tempo esgotado")); };
+    xhr.onabort = function(){ reject(detalhe(-2, "envio interrompido")); };
+    try { xhr.send(vArquivo); }
+    catch(e){ reject(detalhe(-3, e && e.name ? e.name : "falha ao iniciar envio")); }
+  });
+}
+async function enviarUmaVezNuvem(base, pin, aoProgresso){
+  /* Se o intermediário novo estiver publicado, ele autentica ANTES de
+     ler o corpo e transmite o arquivo direto ao GitHub, sem montar o
+     multipart inteiro na memória. Sem ele, cai no multipart atual. */
+  try {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function(){ ctl.abort(); }, 6000) : null;
+    var cap = await fetch(base + "/capabilities", { cache: "no-store", signal: ctl ? ctl.signal : undefined });
+    if (timer) clearTimeout(timer);
+    if (cap.ok){
+      var dadosCap = await cap.json().catch(function(){ return null; });
+      if (dadosCap && dadosCap.raw) return enviarRawNuvem(base, pin, aoProgresso);
+    }
+  } catch(e) { /* sem capacidades: multipart abaixo */ }
+  return enviarMultipartNuvem(base, criarFormNuvem(vArquivo), pin, aoProgresso);
+}
+function resumirTentativasNuvem(tentativas){
+  if (!tentativas || !tentativas.length) return "";
+  return " Detalhe para o Marcos: " + detalheArquivoNuvem() + " | " +
+    tentativas.map(function(t){
+      var host = t.base.replace("https://", "");
+      return host + ": HTTP " + t.status + ", " + t.pct + "% enviado (" +
+        fmtMB(t.enviado || 0) + (t.total ? " de " + fmtMB(t.total) : "") + "), " +
+        t.segundos.toFixed(1).replace(".", ",") + "s" +
+        (t.erro ? ", " + t.erro : "");
+    }).join(" | ") + ".";
+}
+
 async function gerarVideoNaNuvem(){
   var pin = "";
-  try { pin = localStorage.getItem("pin-render-" + AUTOR.codigo) || ""; } catch(e){}
-  if (!pin){
+  try { pin = (localStorage.getItem("pin-render-" + AUTOR.codigo) || "").replace(/\D/g, ""); } catch(e){}
+  if (pin.length !== 6){
+    try { localStorage.removeItem("pin-render-" + AUTOR.codigo); } catch(e){}
     pin = prompt("Digite o seu PIN de renderização, " + AUTOR.nome + " — são 6 números, só dígitos (só na primeira vez; fica guardado neste aparelho):") || "";
     pin = pin.replace(/\D/g, "");
     if (pin.length !== 6){ var mPin = "PIN incompleto: são 6 números. Toque em Gerar vídeo e digite os 6 números do seu PIN."; statusAudioGeracao("⚠ " + mPin, true); toastLongo(mPin); return; }
@@ -3489,65 +3636,67 @@ async function gerarVideoNaNuvem(){
   $("vBtnUploadTopo").classList.add("upload-travado");
   $("vBtnTrocar").classList.add("upload-travado");
   pedirWakeLock();
+  uiNuvem(2, "Conferindo o arquivo…",
+    "Conferindo se o navegador consegue ler o vídeo inteiro antes de enviar.");
+  $("vProgresso").scrollIntoView({ behavior:"smooth", block:"nearest" });
+  try {
+    await validarLeituraArquivo();
+  } catch(eLeitura){
+    falhaNuvem("O navegador não conseguiu ler este arquivo até o fim (" +
+      detalheArquivoNuvem() + "). Escolha o vídeo de novo, de preferência uma cópia em Downloads, e tente outra vez.");
+    return;
+  }
   uiNuvem(2, "Enviando o vídeo… 0%",
     "Enviando o bruto para a nuvem — não feche esta página. Depois a renderização leva de 1 a 3 minutos e o pronto baixa sozinho.");
-  $("vProgresso").scrollIntoView({ behavior:"smooth", block:"nearest" });
 
-  var form = new FormData();
-  form.append("video", vArquivo);
-  form.append("etiqueta", (vState.categoria || "TERESÓPOLIS").trim() || "TERESÓPOLIS");
-  form.append("manchete", (vState.manchete || "").trim());
-  form.append("autor", AUTOR.codigo);
-  form.append("width", String(vQualidade === 720 ? 720 : 1080));
-
-  var dados;
-  async function enviarParaNuvem(base){
-    return new Promise(function(resolve, reject){
-      var xhr = new XMLHttpRequest();
-      xhr.open("POST", base + "/render");
-      xhr.setRequestHeader("X-Pin", pin);
-      xhr.timeout = 10 * 60 * 1000;
-      xhr.upload.onprogress = function(e){
-        if (e.lengthComputable)
-          uiNuvem(Math.max(2, Math.round(e.loaded / e.total * 40)),
-            "Enviando o vídeo… " + Math.round(e.loaded / e.total * 100) + "%");
-      };
-      xhr.onload = function(){
-        var d = null;
-        try { d = JSON.parse(xhr.responseText || "{}"); } catch(e){}
-        if (xhr.status >= 200 && xhr.status < 300 && d && d.job) resolve(d);
-        else reject({ status: xhr.status, erro: d && d.erro });
-      };
-      xhr.onerror = function(){ reject({ status: 0 }); };
-      xhr.ontimeout = function(){ reject({ status: -1 }); };
-      xhr.send(form);
-    });
-  }
+  window.__tvCidadeJobId = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+  var dados = null, tentativas = [];
   try {
-    var ultimoErroRede = null;
     for (var tentativa = 0; tentativa < RENDER_URLS.length && !dados; tentativa++){
-      try {
-        dados = await enviarParaNuvem(RENDER_URLS[tentativa]);
-        RENDER_URL = RENDER_URLS[tentativa];
-      } catch(e1){
-        if (!e1 || (e1.status !== 0 && e1.status !== -1)) throw e1;
-        ultimoErroRede = e1;
-        if (tentativa + 1 < RENDER_URLS.length)
-          uiNuvem(2, "Tentando outro caminho para a nuvem…",
-            "Um caminho não respondeu neste aparelho — tentando o endereço reserva, sem você fazer nada.");
+      var repetiuMesmoEndereco = false;
+      while (!dados){
+        try {
+          dados = await enviarUmaVezNuvem(RENDER_URLS[tentativa], pin,
+            function(enviado, total){
+              if (total) uiNuvem(Math.max(2, Math.round(enviado / total * 40)),
+                "Enviando o vídeo… " + Math.round(enviado / total * 100) + "%");
+            });
+          RENDER_URL = RENDER_URLS[tentativa];
+        } catch(e1){
+          tentativas.push(e1);
+          if (!e1 || (e1.status !== 0 && e1.status !== -1 && e1.status !== -2)) throw e1;
+          /* Se o navegador diz que enviou 100% e a resposta se perdeu,
+             não reenviar para outro endereço: o servidor pode já ter
+             aceito e isso duplicaria a renderização. */
+          if (e1.pct >= 100) throw e1;
+          if (!repetiuMesmoEndereco){
+            repetiuMesmoEndereco = true;
+            uiNuvem(2, "Tentando enviar de novo…",
+              "O envio parou antes de terminar — repetindo uma vez pelo mesmo endereço, sem você fazer nada.");
+            await new Promise(function(r){ setTimeout(r, 1500); });
+            continue;
+          }
+          break;
+        }
       }
+      if (!dados && tentativa + 1 < RENDER_URLS.length)
+        uiNuvem(2, "Tentando outro caminho para a nuvem…",
+          "Um caminho não respondeu — tentando o endereço reserva, sem você fazer nada.");
     }
-    if (!dados) throw ultimoErroRede || { status: 0 };
+    if (!dados) throw tentativas[tentativas.length - 1] || { status: 0 };
   } catch(e){
+    var detalhe = resumirTentativasNuvem(tentativas);
     if (e && e.status === 401){
       try { localStorage.removeItem("pin-render-" + AUTOR.codigo); } catch(err){}
-      falhaNuvem("PIN recusado — confira os 6 números com o Marcos.");
+      falhaNuvem("PIN recusado — confira os 6 números com o Marcos." + detalhe);
     } else if (e && e.status === 400){
-      falhaNuvem("A nuvem recusou o vídeo: " + (e.erro || "arquivo acima do limite de 95 MB") + ".");
+      falhaNuvem("A nuvem recusou o vídeo: " + (e.erro || "arquivo acima do limite de 95 MB") + "." + detalhe);
     } else if (e && e.status === -1){
-      falhaNuvem("O envio demorou demais e foi interrompido. Confira a internet e tente de novo.");
+      falhaNuvem("O envio demorou demais e foi interrompido." + detalhe);
+    } else if (e && e.pct >= 100){
+      falhaNuvem("O vídeo foi enviado, mas a resposta da nuvem se perdeu. Aguarde um minuto antes de gerar de novo para não duplicar." + detalhe);
     } else {
-      falhaNuvem("Não consegui falar com a nuvem" + (e && e.status ? " (erro " + e.status + ")" : " (sem internet?)") + ".");
+      falhaNuvem("Não consegui falar com a nuvem" + (e && e.status ? " (erro " + e.status + ")" : "") + "." + detalhe);
     }
     return;
   }
@@ -3555,25 +3704,26 @@ async function gerarVideoNaNuvem(){
 
   uiNuvem(45, "Renderizando na nuvem (1 a 3 minutos)…",
     "Renderizando na nuvem — o telefone está livre do esforço, mas não feche esta página: o pronto baixa sozinho quando ficar pronto.");
-  var falhasStatus = 0;
+  var falhasStatus = 0, ultimoStatus = "";
   for (var i = 0; i < 72; i++){
     await new Promise(function(r){ setTimeout(r, 5000); });
     if (vNuvemCancelado){ encerrarUiNuvem(); toast("Geração na nuvem cancelada. Nada foi salvo neste aparelho."); return; }
     var s = null;
     try {
-      var rs = await fetch(RENDER_URL + "/status?job=" + encodeURIComponent(dados.job));
+      var rs = await fetch(RENDER_URL + "/status?job=" + encodeURIComponent(dados.job), { cache: "no-store" });
+      ultimoStatus = "HTTP " + rs.status;
       if (rs.ok) s = await rs.json();
-    } catch(e){ s = null; }
+    } catch(e){ s = null; ultimoStatus = e && e.name ? e.name : "erro de rede"; }
     if (!s){
-      if (++falhasStatus >= 6){ falhaNuvem("Perdi o contato com a nuvem durante a renderização. O vídeo pode ter ficado pronto no servidor, mas expira em até 24h — gere de novo."); return; }
+      if (++falhasStatus >= 6){ falhaNuvem("Perdi o contato com a nuvem durante a renderização (" + ultimoStatus + "). O vídeo pode ter ficado pronto no servidor, mas expira em até 24h — gere de novo."); return; }
       continue;
     }
     falhasStatus = 0;
     if (s.status === "pronto" && s.download){
       uiNuvem(92, "Pronto! Baixando o vídeo…");
       try {
-        var rd = await fetch(RENDER_URL + s.download);
-        if (!rd.ok) throw new Error("download " + rd.status);
+        var rd = await fetch(RENDER_URL + s.download, { cache: "no-store" });
+        if (!rd.ok) throw new Error("download HTTP " + rd.status);
         var blob = await rd.blob();
         if (!blob.size) throw new Error("arquivo vazio");
         vNuvemAtivo = false;
@@ -3583,13 +3733,69 @@ async function gerarVideoNaNuvem(){
         vBlobPronto = blob; vChunks = []; vCancelado = false; vErroGeracao = "";
         finalizarGeracao();
       } catch(e){
-        falhaNuvem("O vídeo ficou pronto na nuvem, mas o download falhou neste aparelho.");
+        falhaNuvem("O vídeo ficou pronto na nuvem, mas o download falhou neste aparelho (" + (e && e.message ? e.message : "erro") + ").");
       }
       return;
     }
     uiNuvem(Math.min(90, 45 + i), "Renderizando na nuvem (1 a 3 minutos)…");
   }
   falhaNuvem("A renderização na nuvem demorou mais de 6 minutos. Gere de novo — se repetir, avise o Marcos.");
+}
+
+async function diagnosticarNuvem(){
+  var saida = $("vDiagnosticoNuvem"), btn = $("vBtnDiagnosticoNuvem");
+  if (!saida || btn.disabled) return;
+  btn.disabled = true;
+  saida.hidden = false;
+  var linhas = ["DIAGNÓSTICO DO ENVIO — editor v6",
+    "navegador: " + navigator.userAgent,
+    "online: " + navigator.onLine,
+    detalheArquivoNuvem()];
+  function mostrar(){ saida.textContent = linhas.join("\n"); }
+  mostrar();
+  if (vArquivo){
+    try { await validarLeituraArquivo(); linhas.push("OK leitura do arquivo (início, meio e fim)"); }
+    catch(e){ linhas.push("FALHA leitura do arquivo: " + (e && e.message ? e.message : e)); }
+    mostrar();
+  }
+  for (var i = 0; i < RENDER_URLS.length; i++){
+    var base = RENDER_URLS[i], t0 = Date.now();
+    try {
+      var r = await fetch(base + "/status?job=teste", { cache: "no-store" });
+      linhas.push((r.ok ? "OK" : "FALHA") + " GET status " + base + " -> HTTP " + r.status +
+        " (" + ((Date.now() - t0) / 1000).toFixed(1).replace(".", ",") + "s)");
+    } catch(e){
+      linhas.push("FALHA GET status " + base + " -> " + (e && e.name ? e.name : "erro") +
+        " (" + ((Date.now() - t0) / 1000).toFixed(1).replace(".", ",") + "s)");
+    }
+    mostrar();
+  }
+  /* Envio multipart real, com PIN propositalmente inválido: o servidor
+     lê o corpo inteiro antes de recusar (HTTP 401), então isto prova o
+     caminho de upload sem renderizar nem guardar vídeo nenhum. */
+  var tamanhos = [3, 10];
+  if (vArquivo && vArquivo.size > 15 * 1024 * 1024) tamanhos.push(25);
+  if (vArquivo && vArquivo.size > 35 * 1024 * 1024) tamanhos.push(50);
+  for (var j = 0; j < tamanhos.length; j++){
+    var mb = tamanhos[j], partes = [], bloco = new Uint8Array(1024 * 1024);
+    for (var k = 0; k < mb; k++) partes.push(bloco);
+    var falso = new Blob(partes, { type: "video/mp4" });
+    linhas.push("Enviando teste multipart de " + mb + " MB…"); mostrar();
+    try {
+      await enviarMultipartNuvem(RENDER_URLS[0], criarFormNuvem(falso), "000000", null);
+      linhas.push("INESPERADO teste " + mb + " MB foi aceito");
+    } catch(e){
+      linhas.push((e.status === 401 ? "OK" : "FALHA") + " POST multipart " + mb + " MB -> HTTP " +
+        e.status + ", " + e.pct + "% enviado, " + e.segundos.toFixed(1).replace(".", ",") + "s" +
+        (e.erro ? " (" + e.erro + ")" : ""));
+      if (e.status !== 401) break;
+    }
+    mostrar();
+  }
+  linhas.push("FIM — mande um print desta tela.");
+  mostrar();
+  saida.scrollIntoView({ behavior:"smooth", block:"center" });
+  btn.disabled = false;
 }
 
 async function gerarVideo(){
@@ -3615,6 +3821,7 @@ async function gerarVideo(){
 }
 
 $("vBtnGerar").addEventListener("click", gerarVideo);
+$("vBtnDiagnosticoNuvem").addEventListener("click", diagnosticarNuvem);
 $("vBtnCancelar").addEventListener("click", function(){
   if (vNuvemAtivo){ vNuvemCancelado = true; statusAudioGeracao("Cancelando… o vídeo bruto é apagado do servidor ao fim da renderização.", true); return; }
   if (!vGerando) return;
