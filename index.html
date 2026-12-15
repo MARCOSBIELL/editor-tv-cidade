@@ -575,7 +575,7 @@ var AUTOR = (function(){
     : { codigo:"nao-identificado", nome:"não identificado", slug:"nao-identificado", identificado:false };
 })();
 function mostrarAutorFixo(){
-  var texto = "Produzindo como: " + AUTOR.nome + " · editor v4";
+  var texto = "Produzindo como: " + AUTOR.nome + " · editor v5";
   ["autorFixo","autorGate"].forEach(function(id){
     var el = $(id); if (!el) return;
     el.textContent = texto;
@@ -3440,7 +3440,8 @@ async function gerarVideoNoAparelho(){
    apagado do servidor ao terminar e o pronto após o download (máx.
    24h). Se a nuvem falhar, oferece o caminho neste aparelho sem
    perder o rascunho. Autor não identificado não usa a nuvem. */
-var RENDER_URLS = ["https://tv-cidade-render.pages.dev",
+var RENDER_URLS = ["https://render.tvcidadecanal9.com.br",
+                   "https://tv-cidade-render.pages.dev",
                    "https://tv-cidade-render.markosantonio99.workers.dev"];
 var RENDER_URL = RENDER_URLS[0];
 var RENDER_MAX_BYTES = 95 * 1024 * 1024;
@@ -3523,16 +3524,20 @@ async function gerarVideoNaNuvem(){
     });
   }
   try {
-    try {
-      dados = await enviarParaNuvem(RENDER_URLS[0]);
-      RENDER_URL = RENDER_URLS[0];
-    } catch(e1){
-      if (!e1 || (e1.status !== 0 && e1.status !== -1)) throw e1;
-      uiNuvem(2, "Tentando outro caminho para a nuvem…",
-        "O primeiro caminho não respondeu neste aparelho — tentando o endereço reserva, sem você fazer nada.");
-      dados = await enviarParaNuvem(RENDER_URLS[1]);
-      RENDER_URL = RENDER_URLS[1];
+    var ultimoErroRede = null;
+    for (var tentativa = 0; tentativa < RENDER_URLS.length && !dados; tentativa++){
+      try {
+        dados = await enviarParaNuvem(RENDER_URLS[tentativa]);
+        RENDER_URL = RENDER_URLS[tentativa];
+      } catch(e1){
+        if (!e1 || (e1.status !== 0 && e1.status !== -1)) throw e1;
+        ultimoErroRede = e1;
+        if (tentativa + 1 < RENDER_URLS.length)
+          uiNuvem(2, "Tentando outro caminho para a nuvem…",
+            "Um caminho não respondeu neste aparelho — tentando o endereço reserva, sem você fazer nada.");
+      }
     }
+    if (!dados) throw ultimoErroRede || { status: 0 };
   } catch(e){
     if (e && e.status === 401){
       try { localStorage.removeItem("pin-render-" + AUTOR.codigo); } catch(err){}
