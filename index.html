@@ -577,7 +577,7 @@ var AUTOR = (function(){
     : { codigo:"nao-identificado", nome:"não identificado", slug:"nao-identificado", identificado:false };
 })();
 function mostrarAutorFixo(){
-  var texto = "Produzindo como: " + AUTOR.nome + " · editor v6";
+  var texto = "Produzindo como: " + AUTOR.nome + " · editor v7";
   ["autorFixo","autorGate"].forEach(function(id){
     var el = $(id); if (!el) return;
     el.textContent = texto;
@@ -3506,6 +3506,33 @@ async function validarLeituraArquivo(){
   }
   return true;
 }
+async function prepararArquivoEnvio(){
+  /* v7: falha ao ler trechos NUNCA bloqueia o envio (Daniel, 15/12:
+     a validação barrava um vídeo de 1,8 MB que o servidor aceitaria).
+     1) trechos OK -> envia o original;
+     2) trecho falhou -> lê o arquivo inteiro para a memória e envia
+        essa cópia (Blob novo), que não depende da leitura fatiada;
+     3) nem isso -> envia o original mesmo assim; quem decide é o
+        servidor, e o erro de leitura vai no detalhe se o upload falhar. */
+  try {
+    await validarLeituraArquivo();
+    return { arquivo: vArquivo, erroLeitura: "" };
+  } catch(eTrecho){
+    var detalheTrecho = eTrecho && eTrecho.message ? eTrecho.message : String(eTrecho);
+    try {
+      var buf = await lerTrechoArquivo(vArquivo, 0, vArquivo.size);
+      if (!buf || buf.byteLength !== vArquivo.size)
+        throw new Error("leitura inteira incompleta (" + (buf ? buf.byteLength : 0) + " de " + vArquivo.size + " bytes)");
+      var copia = new Blob([buf], { type: vArquivo.type || "video/mp4" });
+      return { arquivo: copia,
+        erroLeitura: "leitura de trechos falhou (" + detalheTrecho + "); enviada cópia lida inteira para a memória" };
+    } catch(eInteiro){
+      return { arquivo: vArquivo,
+        erroLeitura: "leitura de trechos falhou (" + detalheTrecho + ") e leitura inteira também (" +
+          (eInteiro && eInteiro.message ? eInteiro.message : eInteiro) + "); enviado o arquivo original mesmo assim" };
+    }
+  }
+}
 function criarFormNuvem(arquivo){
   /* FormData novo em TODA tentativa: reutilizar o mesmo objeto após um
      erro de rede pode carregar estado do envio anterior em alguns
@@ -3552,10 +3579,10 @@ function enviarMultipartNuvem(base, form, pin, aoProgresso){
     catch(e){ reject(detalhe(-3, e && e.name ? e.name : "falha ao iniciar envio")); }
   });
 }
-function enviarRawNuvem(base, pin, aoProgresso){
+function enviarRawNuvem(base, pin, aoProgresso, arquivoEnvio){
   return new Promise(function(resolve, reject){
     var xhr = new XMLHttpRequest();
-    var inicio = Date.now(), enviado = 0, total = vArquivo ? vArquivo.size : 0;
+    var inicio = Date.now(), enviado = 0, total = arquivoEnvio ? arquivoEnvio.size : 0;
     function detalhe(status, erro){
       return { status: status, erro: erro || "", base: base, via: "raw",
         segundos: Math.max(0, (Date.now() - inicio) / 1000),
@@ -3570,7 +3597,7 @@ function enviarRawNuvem(base, pin, aoProgresso){
     xhr.setRequestHeader("X-Manchete", encodeURIComponent((vState.manchete || "").trim()));
     xhr.setRequestHeader("X-Width", String(vQualidade === 720 ? 720 : 1080));
     xhr.setRequestHeader("X-Job-Id", window.__tvCidadeJobId || "");
-    xhr.setRequestHeader("Content-Type", vArquivo.type || "video/mp4");
+    xhr.setRequestHeader("Content-Type", (arquivoEnvio && arquivoEnvio.type) || "video/mp4");
     xhr.timeout = 15 * 60 * 1000;
     xhr.upload.onprogress = function(e){
       enviado = e.loaded || enviado;
@@ -3586,11 +3613,11 @@ function enviarRawNuvem(base, pin, aoProgresso){
     xhr.onerror = function(){ reject(detalhe(0, "erro de rede do navegador")); };
     xhr.ontimeout = function(){ reject(detalhe(-1, "tempo esgotado")); };
     xhr.onabort = function(){ reject(detalhe(-2, "envio interrompido")); };
-    try { xhr.send(vArquivo); }
+    try { xhr.send(arquivoEnvio); }
     catch(e){ reject(detalhe(-3, e && e.name ? e.name : "falha ao iniciar envio")); }
   });
 }
-async function enviarUmaVezNuvem(base, pin, aoProgresso){
+async function enviarUmaVezNuvem(base, pin, aoProgresso, arquivoEnvio){
   /* Se o intermediário novo estiver publicado, ele autentica ANTES de
      ler o corpo e transmite o arquivo direto ao GitHub, sem montar o
      multipart inteiro na memória. Sem ele, cai no multipart atual. */
@@ -3601,10 +3628,10 @@ async function enviarUmaVezNuvem(base, pin, aoProgresso){
     if (timer) clearTimeout(timer);
     if (cap.ok){
       var dadosCap = await cap.json().catch(function(){ return null; });
-      if (dadosCap && dadosCap.raw) return enviarRawNuvem(base, pin, aoProgresso);
+      if (dadosCap && dadosCap.raw) return enviarRawNuvem(base, pin, aoProgresso, arquivoEnvio);
     }
   } catch(e) { /* sem capacidades: multipart abaixo */ }
-  return enviarMultipartNuvem(base, criarFormNuvem(vArquivo), pin, aoProgresso);
+  return enviarMultipartNuvem(base, criarFormNuvem(arquivoEnvio), pin, aoProgresso);
 }
 function resumirTentativasNuvem(tentativas){
   if (!tentativas || !tentativas.length) return "";
@@ -3636,16 +3663,11 @@ async function gerarVideoNaNuvem(){
   $("vBtnUploadTopo").classList.add("upload-travado");
   $("vBtnTrocar").classList.add("upload-travado");
   pedirWakeLock();
-  uiNuvem(2, "Conferindo o arquivo…",
-    "Conferindo se o navegador consegue ler o vídeo inteiro antes de enviar.");
+  uiNuvem(2, "Preparando o arquivo…",
+    "Preparando o vídeo para enviar. Se a leitura fatiada falhar, o editor lê o arquivo inteiro e envia mesmo assim.");
   $("vProgresso").scrollIntoView({ behavior:"smooth", block:"nearest" });
-  try {
-    await validarLeituraArquivo();
-  } catch(eLeitura){
-    falhaNuvem("O navegador não conseguiu ler este arquivo até o fim (" +
-      detalheArquivoNuvem() + "). Escolha o vídeo de novo, de preferência uma cópia em Downloads, e tente outra vez.");
-    return;
-  }
+  var preparo = await prepararArquivoEnvio();
+  var arquivoEnvio = preparo.arquivo, erroLeitura = preparo.erroLeitura;
   uiNuvem(2, "Enviando o vídeo… 0%",
     "Enviando o bruto para a nuvem — não feche esta página. Depois a renderização leva de 1 a 3 minutos e o pronto baixa sozinho.");
 
@@ -3660,7 +3682,7 @@ async function gerarVideoNaNuvem(){
             function(enviado, total){
               if (total) uiNuvem(Math.max(2, Math.round(enviado / total * 40)),
                 "Enviando o vídeo… " + Math.round(enviado / total * 100) + "%");
-            });
+            }, arquivoEnvio);
           RENDER_URL = RENDER_URLS[tentativa];
         } catch(e1){
           tentativas.push(e1);
@@ -3685,7 +3707,8 @@ async function gerarVideoNaNuvem(){
     }
     if (!dados) throw tentativas[tentativas.length - 1] || { status: 0 };
   } catch(e){
-    var detalhe = resumirTentativasNuvem(tentativas);
+    var detalhe = resumirTentativasNuvem(tentativas) +
+      (erroLeitura ? " Leitura do arquivo: " + erroLeitura + "." : "");
     if (e && e.status === 401){
       try { localStorage.removeItem("pin-render-" + AUTOR.codigo); } catch(err){}
       falhaNuvem("PIN recusado — confira os 6 números com o Marcos." + detalhe);
@@ -3747,7 +3770,7 @@ async function diagnosticarNuvem(){
   if (!saida || btn.disabled) return;
   btn.disabled = true;
   saida.hidden = false;
-  var linhas = ["DIAGNÓSTICO DO ENVIO — editor v6",
+  var linhas = ["DIAGNÓSTICO DO ENVIO — editor v7",
     "navegador: " + navigator.userAgent,
     "online: " + navigator.onLine,
     detalheArquivoNuvem()];
@@ -3755,7 +3778,15 @@ async function diagnosticarNuvem(){
   mostrar();
   if (vArquivo){
     try { await validarLeituraArquivo(); linhas.push("OK leitura do arquivo (início, meio e fim)"); }
-    catch(e){ linhas.push("FALHA leitura do arquivo: " + (e && e.message ? e.message : e)); }
+    catch(e){
+      linhas.push("FALHA leitura de trechos: " + (e && e.message ? e.message : e) +
+        " (na v7 isso NÃO bloqueia o envio)");
+      try {
+        var prepDiag = await prepararArquivoEnvio();
+        linhas.push("preparação v7: " + prepDiag.erroLeitura +
+          " | tamanho a enviar: " + fmtMB(prepDiag.arquivo.size));
+      } catch(e2){ linhas.push("FALHA preparação v7: " + (e2 && e2.message ? e2.message : e2)); }
+    }
     mostrar();
   }
   for (var i = 0; i < RENDER_URLS.length; i++){
