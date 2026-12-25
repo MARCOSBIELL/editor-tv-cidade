@@ -419,7 +419,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
         </div>
         <button class="btn-continuar" id="vBtnContinuar" type="button" hidden>Vídeo pronto — preencher manchete ↓</button>
         <p class="dica-arrastar" id="dicaVideo">Role a página normalmente, mesmo com o dedo sobre a prévia — os campos de manchete, tema e fontes e o botão Gerar vídeo ficam logo abaixo. Para enquadrar, toque no botão abaixo e arraste o vídeo, ou use a pinça e o zoom. Os textos são salvos automaticamente neste aparelho, mesmo se a página recarregar.<br>
-          A tarja desce no início, fica 10 segundos com o radar e recolhe — a logo fica como marca d'água.</p>
+          A tarja desce no início, fica 10 segundos com o ponteiro azul e recolhe — a logo fica como marca d'água.</p>
         <button class="btn-ajustar" id="vBtnAjustar" type="button" aria-pressed="false">Ajustar enquadramento do vídeo</button>
         <label class="btn-upload" id="vBtnUploadTopo" for="vInput" tabindex="0" role="button">＋ Enviar vídeo bruto (MP4 ou MOV)</label>
       </div>
@@ -593,7 +593,7 @@ var AUTOR = (function(){
     : { codigo:"nao-identificado", nome:"não identificado", slug:"nao-identificado", identificado:false };
 })();
 function mostrarAutorFixo(){
-  var texto = "Produzindo como: " + AUTOR.nome + " · editor v8";
+  var texto = "Produzindo como: " + AUTOR.nome + " · editor v9";
   ["autorFixo","autorGate"].forEach(function(id){
     var el = $(id); if (!el) return;
     el.textContent = texto;
@@ -1069,9 +1069,6 @@ function renderEncerramento(canvas, fmt){
   var g = ctx.createLinearGradient(0,0,0,H);
   g.addColorStop(0,"#2653b8"); g.addColorStop(1,"#12275c");
   ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
-  /* anéis de radar decorativos */
-  ctx.strokeStyle = "rgba(255,255,255,.14)"; ctx.lineWidth = 3;
-  [180,320,470,630].forEach(function(r){ ctx.beginPath(); ctx.arc(W/2, H*0.34, r, 0, Math.PI*2); ctx.stroke(); });
   var cy = H*0.34;
   if (logo.complete && logo.naturalWidth){
     var d = 330;
@@ -1945,8 +1942,8 @@ function aplicarPesoVideo(){
   }
 }
 
-/* Tarja radar aprovada: barra fina azul desce em 0,5s, radar pulsa atrás
-   dela depois de descer e até recolher, fica 10s, recolhe em 0,6s e a
+/* Tarja aprovada: barra fina azul desce em 0,5s, ponteiro azul gira
+   atrás da logo depois de descer e até recolher, fica 10s, recolhe em 0,6s e a
    logo (no eixo da barra) sobe ao canto superior como marca d'água.
    Marca d'água (Marcos, 13/12/2026): bolinha um pouco menor com o nome
    "TV Cidade" embaixo — na fase inicial o nome já está na tarja, então
@@ -1962,18 +1959,29 @@ function desenharTarjaAnimada(ctx, t, dur){
   var dLogo = lerp(154, 84, pR);
   var cyLogo = lerp(bh + ponta + 20 + 77 + descida, 84, pR);
 
-  /* radar azul atrás da barra e da logo */
-  if (pD >= 0.999 && pRbruto < 1){
+  /* ponteiro aprovado em 23/12/2026 (sem radar/g1): linha azul fina
+     atrás da logo, rastro em cunha de 115 graus sumindo, 1 volta a
+     cada 1,5s desde 0,5s, fade out junto com a subida da tarja */
+  if (t >= 0.5 && pRbruto < 1){
     var fade = 1 - pRbruto;
+    var rIn = dLogo/2, rOut = 198;
+    var ang = -Math.PI/2 + ((t - 0.5) / 1.5) * Math.PI*2;
+    var rastro = 115 * Math.PI/180, passos = 46;
     ctx.save();
-    ctx.fillStyle = "rgba(47,107,255," + (0.13 + 0.06*Math.sin(t*4)) * fade + ")";
-    ctx.beginPath(); ctx.arc(cx, cyLogo, 118, 0, Math.PI*2); ctx.fill();
-    for (var i = 0; i < 3; i++){
-      var fase = (t / 1.6 + i/3) % 1;
-      ctx.strokeStyle = "rgba(80,140,255," + (1-fase) * 0.55 * fade + ")";
-      ctx.lineWidth = 7;
-      ctx.beginPath(); ctx.arc(cx, cyLogo, 72 + fase*215, 0, Math.PI*2); ctx.stroke();
+    for (var i = 0; i < passos; i++){
+      var a0 = ang - rastro*(i+1)/passos, a1 = ang - rastro*i/passos;
+      ctx.fillStyle = "rgba(70,140,255," + (150/255)*(1 - i/passos)*fade + ")";
+      ctx.beginPath();
+      ctx.arc(cx, cyLogo, rOut, a0, a1);
+      ctx.arc(cx, cyLogo, rIn, a1, a0, true);
+      ctx.closePath(); ctx.fill();
     }
+    ctx.strokeStyle = "rgba(120,180,255," + fade + ")";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx + rIn*Math.cos(ang), cyLogo + rIn*Math.sin(ang));
+    ctx.lineTo(cx + rOut*Math.cos(ang), cyLogo + rOut*Math.sin(ang));
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -3783,7 +3791,7 @@ async function diagnosticarNuvem(){
   if (!saida || btn.disabled) return;
   btn.disabled = true;
   saida.hidden = false;
-  var linhas = ["DIAGNÓSTICO DO ENVIO — editor v8",
+  var linhas = ["DIAGNÓSTICO DO ENVIO — editor v9",
     "navegador: " + navigator.userAgent,
     "online: " + navigator.onLine,
     detalheArquivoNuvem()];
@@ -3796,9 +3804,9 @@ async function diagnosticarNuvem(){
         " (desde a v7 isso NÃO bloqueia o envio)");
       try {
         var prepDiag = await prepararArquivoEnvio();
-        linhas.push("preparação v8: " + prepDiag.erroLeitura +
+        linhas.push("preparação v9: " + prepDiag.erroLeitura +
           " | tamanho a enviar: " + fmtMB(prepDiag.arquivo.size));
-      } catch(e2){ linhas.push("FALHA preparação v8: " + (e2 && e2.message ? e2.message : e2)); }
+      } catch(e2){ linhas.push("FALHA preparação v9: " + (e2 && e2.message ? e2.message : e2)); }
     }
     mostrar();
   }
