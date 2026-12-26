@@ -1824,8 +1824,45 @@ var vState = { mancheteOn:true, categoria:"TERESÓPOLIS", manchete:"",
 var vCarregado = false, vUrl = "", vGerando = false, vPreparando = false, vCancelado = false;
 var vRecorder = null, vChunks = [], vMime = "", vExt = "mp4", vSemAudio = false;
 var vSaidaBlob = null, vSaidaUrl = "", vSaidaNome = "";
-var vArquivo = null;         /* arquivo bruto, para decodificar o áudio original */
+var vArquivo = null;         /* cópia em memória do bruto (v11-copia-imediata) */
 var vBytesCache = null;
+var vCopiaOk = false, vCopiando = false, vSelecaoSeq = 0;
+var V_COPIA_MAX = 95 * 1024 * 1024; /* acima disso: valida trechos, sem cópia inteira */
+/* 26/12/2026 (Daniel): a referência ao arquivo expirou no Android entre
+   escolher e gerar (permissão temporária, ex. vídeo vindo do WhatsApp):
+   leitura falhou e os 3 endpoints deram HTTP 0 com 0% enviado.
+   Correção: copiar o vídeo inteiro para a memória JÁ na seleção, em
+   trechos de 8 MB (progresso na tela), e usar só essa cópia no preview
+   e no envio. Se a cópia falhar, avisa na hora e não deixa gerar. */
+async function copiarVideoNaSelecao(arq, seq, aoProgresso){
+  if (arq.size > V_COPIA_MAX){
+    /* pesado demais p/ cópia inteira em celular fraco: valida a leitura
+       de trechos agora; o limite da nuvem (95 MB) barra no Gerar. */
+    var pontos = [0, Math.max(0, Math.floor(arq.size/2)-32768), Math.max(0, arq.size-65536)];
+    for (var i=0;i<pontos.length;i++){
+      var ini=pontos[i], fim=Math.min(arq.size, ini+65536);
+      var b = await arq.slice(ini,fim).arrayBuffer();
+      if (!b || b.byteLength !== fim-ini) throw new Error("leitura incompleta");
+      if (seq !== vSelecaoSeq) throw new Error("seleção trocada");
+    }
+    return arq;
+  }
+  var partes = [], TAM = 8*1024*1024, lido = 0;
+  while (lido < arq.size){
+    var fim2 = Math.min(arq.size, lido+TAM);
+    var buf = await arq.slice(lido, fim2).arrayBuffer();
+    if (!buf || buf.byteLength !== fim2-lido) throw new Error("leitura incompleta em " + lido);
+    partes.push(buf); lido = fim2;
+    if (seq !== vSelecaoSeq) throw new Error("seleção trocada");
+    if (aoProgresso) aoProgresso(Math.round(lido/arq.size*100));
+  }
+  var copia;
+  try { copia = new File(partes, arq.name || "video.mp4", { type: arq.type || "video/mp4" }); }
+  catch(e){ copia = new Blob(partes, { type: arq.type || "video/mp4" }); try{ copia.name = arq.name; }catch(e2){} }
+  partes = null;
+  if (copia.size !== arq.size) throw new Error("cópia incompleta");
+  return copia;
+}
 async function lerBytesArquivo(arq){
   if (vBytesCache && vBytesCache.arq === arq) return vBytesCache.buf;
   var buf = await arq.arrayBuffer();
@@ -2088,10 +2125,38 @@ $("vBtnContinuar").addEventListener("click", function(){
 /* envio do vídeo bruto */
 function abrirSeletorVideo(){ if (!vGerando) $("vInput").click(); }
 $("vInput").addEventListener("click", function(e){ if (vGerando) e.preventDefault(); });
-$("vInput").addEventListener("change", function(e){
+$("vInput").addEventListener("change", async function(e){
   var arq = (e.target.files || [])[0];
   e.target.value = "";
   if (!arq || vGerando) return;
+  var seq = ++vSelecaoSeq;
+  vCopiando = true; vCopiaOk = false; vArquivo = null; vCarregado = false;
+  $("vBtnGerar").disabled = true; $("vBtnPlay").disabled = true; $("vSeek").disabled = true;
+  $("vInfo").innerHTML = "Guardando cópia do vídeo <strong></strong>… 0%";
+  $("vInfo").querySelector("strong").textContent = arq.name;
+  $("vInfo").dataset.nome = arq.name;
+  fecharResultadoVideo();
+  var copia;
+  try {
+    copia = await copiarVideoNaSelecao(arq, seq, function(pct){
+      if (seq === vSelecaoSeq)
+        $("vInfo").innerHTML = "Guardando cópia do vídeo… " + pct + "% (não feche a página)";
+    });
+  } catch(err){
+    if (seq !== vSelecaoSeq) return;
+    vCopiando = false; vCopiaOk = false; vArquivo = null; vCarregado = false;
+    var msgCopia = "Não consegui guardar este vídeo no aparelho. Se ele veio do WhatsApp, salve o vídeo na galeria primeiro e escolha de novo pela galeria/arquivos.";
+    $("vInfo").textContent = "⚠ " + msgCopia;
+    $("vBtnTrocar").textContent = "Escolher vídeo de novo";
+    $("vBtnGerar").disabled = true;
+    statusAudioGeracao("⚠ " + msgCopia, true);
+    toastLongo(msgCopia);
+    desenharVideoPreview();
+    return;
+  }
+  if (seq !== vSelecaoSeq) return;
+  vCopiando = false; vCopiaOk = true;
+  arq = copia;
   vArquivo = arq; vWcIndisponivel = false; vMotivoReserva = ""; vBytesCache = null; vVideoGrande = null;
   /* vídeo novo entra ORIGINAL (Marcos, 13/12/2026): sem zoom nem
      deslocamento herdados do vídeo/rascunho anterior */
@@ -2123,7 +2188,7 @@ vEl.addEventListener("loadedmetadata", function(){
   aplicarPesoVideo();
   $("vInfo").querySelector("strong").textContent = nome;
   $("vBtnTrocar").textContent = "Trocar vídeo";
-  $("vBtnGerar").disabled = false;
+  $("vBtnGerar").disabled = !vCopiaOk;
   $("vBtnPlay").disabled = false;
   $("vSeek").disabled = false;
   $("vChipSemVideo").hidden = true;
@@ -3548,9 +3613,8 @@ async function prepararArquivoEnvio(){
       return { arquivo: copia,
         erroLeitura: "leitura de trechos falhou (" + detalheTrecho + "); enviada cópia lida inteira para a memória" };
     } catch(eInteiro){
-      return { arquivo: vArquivo,
-        erroLeitura: "leitura de trechos falhou (" + detalheTrecho + ") e leitura inteira também (" +
-          (eInteiro && eInteiro.message ? eInteiro.message : eInteiro) + "); enviado o arquivo original mesmo assim" };
+      /* v11: referência morta não vai para os endpoints (HTTP 0 à toa) */
+      throw new Error("arquivo-ilegivel");
     }
   }
 }
@@ -3687,7 +3751,13 @@ async function gerarVideoNaNuvem(){
   uiNuvem(2, "Preparando o arquivo…",
     "Preparando o vídeo para enviar. Se a leitura fatiada falhar, o editor lê o arquivo inteiro e envia mesmo assim.");
   $("vProgresso").scrollIntoView({ behavior:"smooth", block:"nearest" });
-  var preparo = await prepararArquivoEnvio();
+  var preparo;
+  try { preparo = await prepararArquivoEnvio(); }
+  catch(ePrep){
+    vCopiaOk = false;
+    falhaNuvem("Não consegui ler este vídeo no aparelho, então nem tentei enviar. Escolha o vídeo de novo — se ele veio do WhatsApp, salve na galeria primeiro e escolha pela galeria/arquivos.");
+    return;
+  }
   var arquivoEnvio = preparo.arquivo, erroLeitura = preparo.erroLeitura;
   uiNuvem(2, "Enviando o vídeo… 0%",
     "Enviando o bruto para a nuvem — não feche esta página. Depois a renderização leva de 1 a 3 minutos e o pronto baixa sozinho.");
@@ -3851,6 +3921,11 @@ async function diagnosticarNuvem(){
 }
 
 async function gerarVideo(){
+  if (vCopiando){ toast("Aguarde guardar a cópia do vídeo…"); return; }
+  if (vArquivo && !vCopiaOk){
+    var mSemCopia = "Este vídeo não ficou guardado no aparelho. Escolha de novo — se veio do WhatsApp, salve na galeria primeiro.";
+    statusAudioGeracao("⚠ " + mSemCopia, true); toastLongo(mSemCopia); return;
+  }
   if (!vCarregado){ toast("Envie o vídeo bruto primeiro."); return; }
   if (vGerando || vPreparando) return;
   vGeracaoNuvem = false;
@@ -3990,7 +4065,8 @@ $("vVoltar").addEventListener("click", function(){
 });
 $("vNova").addEventListener("click", function(){
   fecharResultadoVideo();
-  vArquivo = null; vCarregado = false; vWcIndisponivel = false; vMotivoReserva = ""; vVideoGrande = null;
+  vArquivo = null; vCarregado = false; vCopiaOk = false; vCopiando = false; vSelecaoSeq++;
+  vWcIndisponivel = false; vMotivoReserva = ""; vVideoGrande = null;
   $("vAvisoGrande").hidden = true; $("vAvisoGrande").textContent = "";
   vEl.pause();
   vEl.removeAttribute("src");
