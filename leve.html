@@ -2024,6 +2024,8 @@ function desenharTarjaAnimada(ctx, t, dur){
     ctx.restore();
   }
 
+  /* Tarja SEMPRE acima do ponteiro (Marcos, 27/12/2026) */
+  ctx.clearRect(bx, offsetBarra, bw, bh + ponta);
   /* barra vertical fina + ponta branca */
   if (offsetBarra > -(bh + ponta)){
     ctx.fillStyle = AZUL; ctx.fillRect(bx, offsetBarra, bw, bh);
