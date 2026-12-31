@@ -1046,13 +1046,13 @@ function desenharTexto(ctx, W, H, foto, fmt){
      (print do Natal Iluminado: cobriam a última linha da manchete), e a
      largura reserva 120px à direita. Margem esquerda definitiva de 58px. */
   var margem = MANCHETE_MARGEM;
-  var maxW = fmt === "story" ? W - margem - 170 : W - margem - 120;
-  var base = H - (fmt === "story" ? 430 : 200) - foto.pos*4.2; /* pos 0..100 sobe até 420px */
+  var maxW = (fmt === "story" || fmt === "video") ? W - margem - 170 : W - margem - 120;
+  var base = H - (fmt === "video" ? 460 : fmt === "story" ? 430 : 230) - foto.pos*4.2; /* pos 0..100 sobe até 420px; vídeo/feed acima da interface do Instagram */
 
   /* FOTO/CARROSSEL (Marcos, 31/12/2026): no feed 4:5 o bloco fica
      proporcional ao editor de vídeo (9:16), 20% menor que antes.
      Story e vídeo seguem no tamanho de sempre. */
-  var escalaTexto = fmt === "feed" ? 0.8 : 1;
+  var escalaTexto = (fmt === "feed" || fmt === "video") ? 0.8 : 1; /* Modelo D: video igual foto corrigida, manchete 56px */
   /* mede de baixo para cima: fontes, manchete, etiqueta */
   var fonteH = fontes.length ? fontes.length*Math.round(38*escalaTexto) + Math.round(14*escalaTexto) : 0;
   /* Tamanho FIXO definitivo: nunca aumenta na frase curta nem reduz na
@@ -1077,13 +1077,13 @@ function desenharTexto(ctx, W, H, foto, fmt){
      sem virar o degradê escuro agressivo — a foto continua visível atrás
      do texto, padrão G1. */
   var topoBloco = y - mancheteH - pillGap - pillH;
-  var inicio = Math.min(H*0.50, topoBloco - Math.round(300*escalaTexto));
+  var inicio = topoBloco - Math.round(130*escalaTexto); /* esfumacado pequeno e suave, sem faixa escura grande */
   var g = ctx.createLinearGradient(0, inicio, 0, H);
   g.addColorStop(0, "rgba(0,0,0,0)");
-  g.addColorStop(0.35, "rgba(0,0,0,.28)");
-  g.addColorStop(0.60, "rgba(0,0,0,.55)");
-  g.addColorStop(0.80, "rgba(0,0,0,.74)");
-  g.addColorStop(1, "rgba(0,0,0,.84)");
+  g.addColorStop(0.45, "rgba(0,0,0,.16)");
+  g.addColorStop(0.75, "rgba(0,0,0,.38)");
+  g.addColorStop(0.92, "rgba(0,0,0,.52)");
+  g.addColorStop(1, "rgba(0,0,0,.58)");
   ctx.fillStyle = g; ctx.fillRect(0, inicio, W, H - inicio);
   if (fontes.length){
     ctx.font = "600 " + Math.round(27*escalaTexto) + "px Inter, sans-serif";
@@ -2130,22 +2130,22 @@ function aplicarPesoVideo(){
    "TV Cidade" embaixo — na fase inicial o nome já está na tarja, então
    não duplica; o nome embaixo só aparece quando a tarja recolhe. */
 function desenharTarjaAnimada(ctx, t, dur){
-  var bx = 56, bw = 64, bh = 330, ponta = 38, cx = bx + bw/2;
+  var bx = 56, bw = 43, bh = 223, ponta = 26, cx = bx + bw/2; /* Modelo D: tarja do video 32,5% menor, igual foto corrigida */
   var pD = easeOutCubic(clamp01(t / 0.5));
   var recolheEm = (dur > 0 && dur < 11.6) ? Math.max(2.0, dur - 1.6) : 10.5;
   var pRbruto = clamp01((t - recolheEm) / 0.6);
   var pR = easeInOut(pRbruto);
   var descida = -(1 - pD) * (bh + ponta);
   var offsetBarra = descida - pR * (bh + ponta);
-  var dLogo = lerp(154, 84, pR);
-  var cyLogo = lerp(bh + ponta + 20 + 77 + descida, 84, pR);
+  var dLogo = lerp(104, 57, pR);
+  var cyLogo = lerp(bh + ponta + 14 + 52 + descida, 57, pR);
 
   /* ponteiro aprovado em 23/12/2026 (sem radar/g1): linha azul fina
      atrás da logo, rastro em cunha de 115 graus sumindo, 1 volta a
      cada 1,5s desde 0,5s, fade out junto com a subida da tarja */
   if (t >= 0.5 && pRbruto < 1){
     var fade = 1 - pRbruto;
-    var rIn = dLogo/2, rOut = 198;
+    var rIn = dLogo/2, rOut = 134;
     var ang = -Math.PI/2 + ((t - 0.5) / 1.5) * Math.PI*2;
     var rastro = 115 * Math.PI/180, passos = 46;
     ctx.save();
@@ -2176,7 +2176,7 @@ function desenharTarjaAnimada(ctx, t, dur){
     ctx.translate(cx, offsetBarra + bh/2);
     ctx.rotate(-Math.PI/2); /* nome lido de BAIXO PARA CIMA (Marcos, 13/12/2026) */
     ctx.fillStyle = "#ffffff";
-    ctx.font = "500 44px Inter, sans-serif";
+    ctx.font = "500 30px Inter, sans-serif";
     try { ctx.letterSpacing = "1px"; } catch(e){}
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText("TV Cidade", 0, 2);
@@ -2187,7 +2187,7 @@ function desenharTarjaAnimada(ctx, t, dur){
      o nome "TV Cidade" embaixo, surgindo conforme a tarja recolhe */
   if (logo.complete && logo.naturalWidth){
     ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 4;
+    ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 12; ctx.shadowOffsetY = 3;
     ctx.drawImage(logo, cx - dLogo/2, cyLogo - dLogo/2, dLogo, dLogo);
     ctx.restore();
   }
@@ -2196,7 +2196,7 @@ function desenharTarjaAnimada(ctx, t, dur){
     ctx.globalAlpha = pR;
     ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 10; ctx.shadowOffsetY = 2;
     ctx.fillStyle = "#ffffff";
-    ctx.font = "500 34px Inter, sans-serif";
+    ctx.font = "500 23px Inter, sans-serif";
     try { ctx.letterSpacing = "1px"; } catch(e){}
     ctx.textAlign = "center"; ctx.textBaseline = "top";
     ctx.fillText("TV Cidade", cx, cyLogo + dLogo/2 + 10);
@@ -2231,7 +2231,7 @@ function desenharQuadroVideo(ctx, W, H, t){
     ctx.fillStyle = "rgba(255,255,255,.75)";
     ctx.fillText("para ver a prévia aqui", LW/2, LH*0.46 + 66);
   }
-  desenharTexto(ctx, LW, LH, vState, "story");
+  desenharTexto(ctx, LW, LH, vState, "video");
   desenharTarjaAnimada(ctx, t, duracaoVideo());
   ctx.restore();
 }
@@ -2586,7 +2586,7 @@ function criarCacheOverlay(W, H){
   texto.width = W; texto.height = Math.ceil(H * 0.60);
   var tc = texto.getContext("2d");
   tc.save(); tc.scale(escala, escala); tc.translate(0, -1920 * 0.40);
-  desenharTexto(tc, 1080, 1920, vState, "story");
+  desenharTexto(tc, 1080, 1920, vState, "video");
   tc.restore();
   var topo = document.createElement("canvas");
   topo.width = Math.ceil(360 * escala); topo.height = Math.ceil(360 * escala);
