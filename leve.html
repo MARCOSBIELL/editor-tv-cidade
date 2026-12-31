@@ -91,7 +91,8 @@ main{max-width:1180px;margin:0 auto;padding:16px 14px 40px}
    Sem isso a prévia, que ocupa quase a tela toda, prendia a rolagem. */
 #preview{width:min(100%,420px);height:auto;border-radius:10px;touch-action:pan-y;background:#1a2742}
 #vPreview{touch-action:pan-y}
-#preview.ajustando,#vPreview.ajustando{touch-action:none;cursor:grab;outline:3px solid #6ea8ff;outline-offset:2px}
+#preview.ajustando,#vPreview.ajustando,#preview.embacando,#vPreview.embacando{touch-action:none;cursor:grab;outline:3px solid #6ea8ff;outline-offset:2px}
+#preview.embacando,#vPreview.embacando{cursor:crosshair;outline-color:#ffcf5c}
 #preview.ajustando:active,#vPreview.ajustando:active{cursor:grabbing}
 /* durante o arraste de enquadramento o gesto é 100% da foto/vídeo:
    nada de rolagem da página nem de atualizar puxando para cima */
@@ -100,6 +101,10 @@ main{max-width:1180px;margin:0 auto;padding:16px 14px 40px}
 .btn-ajustar{width:100%;min-height:52px;margin-top:12px;border-radius:14px;border:1px solid var(--linha);
   background:var(--painel2);color:var(--texto);font-weight:800;font-size:15px}
 .btn-ajustar[aria-pressed="true"]{background:var(--azul);border-color:var(--azul);color:#fff}
+.btn-embacar[aria-pressed="true"]{background:#8a5a00;border-color:#ffcf5c;color:#fff}
+.linha-embacar{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.linha-embacar button{min-height:46px;border-radius:12px;border:1px solid var(--linha);background:var(--painel2);color:var(--texto);font-weight:800;font-size:14px}
+.linha-embacar button:disabled{opacity:.35}
 .btn-continuar{width:100%;min-height:56px;margin-top:12px;border:0;border-radius:14px;background:var(--vermelho);
   color:#fff;font-weight:900;font-size:16px}
 @media(max-width:899px){
@@ -300,8 +305,10 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
           <span class="chip" id="chipFormato">Feed 4:5 · 1080×1350</span>
           <span class="chip exemplo" id="chipExemplo">Foto de exemplo</span>
         </div>
-        <p class="dica-arrastar" id="dicaFoto">Role a página normalmente, mesmo com o dedo sobre a prévia. Para enquadrar, toque no botão abaixo e arraste a foto — ou use a pinça e o zoom. O rascunho é salvo automaticamente neste aparelho: se a página recarregar, foto, manchete e fontes voltam como estavam.</p>
+        <p class="dica-arrastar" id="dicaFoto"><strong>Arraste a foto para a esquerda ou direita com um dedo</strong> sobre a prévia. Para arrastar também para cima/baixo, toque em “Ajustar enquadramento”. Para esconder um pedaço, toque em “Embaçar com o dedo” e passe o dedo sobre a área.</p>
         <button class="btn-ajustar" id="btnAjustarFoto" type="button" aria-pressed="false">Ajustar enquadramento da foto</button>
+        <button class="btn-ajustar btn-embacar" id="btnEmbacarFoto" type="button" aria-pressed="false">Embaçar com o dedo</button>
+        <div class="linha-embacar"><button id="btnDesfazerEmbacadoFoto" type="button" disabled>Desfazer embaçado</button><button id="btnLimparEmbacadoFoto" type="button" disabled>Limpar embaçado</button></div>
         <label class="btn-upload" id="btnUploadTopo" for="inputFotos" tabindex="0" role="button">＋ Enviar fotos (até 5)</label>
       </div>
     </section>
@@ -418,9 +425,11 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
           <span class="v-tempo" id="vTempo">0:00 / 0:00</span>
         </div>
         <button class="btn-continuar" id="vBtnContinuar" type="button" hidden>Vídeo pronto — preencher manchete ↓</button>
-        <p class="dica-arrastar" id="dicaVideo">Role a página normalmente, mesmo com o dedo sobre a prévia — os campos de manchete, tema e fontes e o botão Gerar vídeo ficam logo abaixo. Para enquadrar, toque no botão abaixo e arraste o vídeo, ou use a pinça e o zoom. Os textos são salvos automaticamente neste aparelho, mesmo se a página recarregar.<br>
+        <p class="dica-arrastar" id="dicaVideo"><strong>Arraste o vídeo para a esquerda ou direita com um dedo</strong> sobre a prévia. Para arrastar também para cima/baixo, toque em “Ajustar enquadramento”. Para esconder um pedaço, toque em “Embaçar com o dedo” e passe o dedo sobre a área. Para enquadrar, toque no botão abaixo e arraste o vídeo, ou use a pinça e o zoom. Os textos são salvos automaticamente neste aparelho, mesmo se a página recarregar.<br>
           A tarja desce no início, fica 10 segundos com o ponteiro azul e recolhe — a logo fica como marca d'água.</p>
         <button class="btn-ajustar" id="vBtnAjustar" type="button" aria-pressed="false">Ajustar enquadramento do vídeo</button>
+        <button class="btn-ajustar btn-embacar" id="vBtnEmbacar" type="button" aria-pressed="false">Embaçar com o dedo</button>
+        <div class="linha-embacar"><button id="vBtnDesfazerEmbacado" type="button" disabled>Desfazer embaçado</button><button id="vBtnLimparEmbacado" type="button" disabled>Limpar embaçado</button></div>
         <label class="btn-upload" id="vBtnUploadTopo" for="vInput" tabindex="0" role="button">＋ Enviar vídeo bruto (MP4 ou MOV)</label>
       </div>
     </section>
@@ -687,12 +696,12 @@ function montarRascunho(dim){
       return { exemplo:!!f.exemplo, nome:f.nome, mini:null, miniChave:f._miniChave || null,
         miniDim:f._miniDim || dim, mancheteOn:f.mancheteOn, categoria:f.categoria,
         manchete:f.manchete, fonteNoticia:f.fonteNoticia, fonteImagens:f.fonteImagens,
-        zoom:f.zoom, ox:f.ox, oy:f.oy, pos:f.pos };
+        zoom:f.zoom, ox:f.ox, oy:f.oy, pos:f.pos, embacados:normalizarEmbacados(f.embacados) };
     }),
     video:(typeof vState !== "undefined" && vState) ? {
       categoria:vState.categoria, manchete:vState.manchete,
       fonteNoticia:vState.fonteNoticia, fonteImagens:vState.fonteImagens,
-      zoom:vState.zoom, ox:vState.ox, oy:vState.oy, pos:vState.pos } : null
+      zoom:vState.zoom, ox:vState.ox, oy:vState.oy, pos:vState.pos, embacados:normalizarEmbacados(vState.embacados) } : null
   };
 }
 function salvarRascunhoAgora(){
@@ -764,6 +773,7 @@ function restaurarRascunho(){
     vState.ox = limitarNum(r.video.ox, -1, 1, 0);
     vState.oy = limitarNum(r.video.oy, -1, 1, 0);
     vState.pos = limitarNum(r.video.pos, 0, 100, 0);
+    vState.embacados = normalizarEmbacados(r.video.embacados);
     $("vCategoria").value = vState.categoria;
     $("vManchete").value = vState.manchete;
     $("vFonteNoticia").value = vState.fonteNoticia;
@@ -794,7 +804,7 @@ function restaurarRascunho(){
         manchete:d.manchete || "", fonteNoticia:d.fonteNoticia || "",
         fonteImagens:d.fonteImagens || "", zoom:limitarNum(d.zoom, 1, 4, 1),
         ox:limitarNum(d.ox, -1, 1, 0), oy:limitarNum(d.oy, -1, 1, 0),
-        pos:limitarNum(d.pos, 0, 100, 0),
+        pos:limitarNum(d.pos, 0, 100, 0), embacados:normalizarEmbacados(d.embacados),
         _mini:d.exemplo ? null : d.mini, _miniDim:d.miniDim || 0,
         _miniChave:d.miniChave || null, _miniSalva:d.exemplo ? null : d.mini };
       if (!f.exemplo) fotoReal = true;
@@ -913,23 +923,86 @@ function limitarPosicao(v, tamanho, total){
   return Math.min(hi, Math.max(lo, v));
 }
 
+/* ===== embaçado com o dedo (Marcos, 31/12/2026) =====
+   Cada pincelada guarda pontos na foto/vídeo original (0..1), não na
+   tela: se enquadrar/arrastar depois, o embaçado acompanha a mídia.
+   r = raio como fração da largura original. */
+function normalizarEmbacados(v){
+  if (!Array.isArray(v)) return [];
+  return v.slice(0, 80).map(function(s){
+    var pts = (s && Array.isArray(s.pontos) ? s.pontos : []).slice(0, 600)
+      .filter(function(p){ return Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]); })
+      .map(function(p){ return [Math.min(1.1, Math.max(-.1, Number(p[0]))),
+                                Math.min(1.1, Math.max(-.1, Number(p[1])))]; });
+    return { r:limitarNum(s && s.r, .005, .25, .05), pontos:pts };
+  }).filter(function(s){ return s.pontos.length; });
+}
+function geometriaMidia(W, H, sw, sh, estado){
+  var escala = Math.min(W/sw, H/sh) * ((estado && estado.zoom) || 1);
+  var dw = sw*escala, dh = sh*escala;
+  var x = limitarPosicao((W-dw)/2 + ((estado && estado.ox) || 0)*W, dw, W);
+  var y = limitarPosicao((H-dh)/2 + ((estado && estado.oy) || 0)*H, dh, H);
+  return { escala:escala, dw:dw, dh:dh, x:x, y:y };
+}
+function pontoFonteParaSaida(p, g, rotacao){
+  var u = p[0], v = p[1];
+  if (rotacao === 90) return [g.x + g.dw - v*g.dw, g.y + u*g.dh];
+  if (rotacao === 270) return [g.x + v*g.dw, g.y + g.dh - u*g.dh];
+  if (rotacao === 180) return [g.x + g.dw - u*g.dw, g.y + g.dh - v*g.dh];
+  return [g.x + u*g.dw, g.y + v*g.dh];
+}
+function aplicarEmbacados(ctx, W, H, estado, g, rotacao, desenharBase){
+  var tracos = normalizarEmbacados(estado && estado.embacados);
+  if (!tracos.length || !g) return;
+  var tr = ctx.getTransform ? ctx.getTransform() : null;
+  var escala = Math.max(.25, Math.min(1, Math.abs(tr && tr.a) || 1));
+  var base = document.createElement("canvas");
+  base.width = Math.max(2, Math.round(W*escala)); base.height = Math.max(2, Math.round(H*escala));
+  var bctx = base.getContext("2d"); bctx.scale(escala, escala); desenharBase(bctx);
+  /* reduz forte e amplia de volta: embaça/mosaica sem depender de
+     ctx.filter (nem todo navegador de celular tem) */
+  var pequeno = document.createElement("canvas");
+  pequeno.width = Math.max(2, Math.round(W/22)); pequeno.height = Math.max(2, Math.round(H/22));
+  var pctx = pequeno.getContext("2d");
+  pctx.imageSmoothingEnabled = true;
+  pctx.drawImage(base, 0, 0, pequeno.width, pequeno.height);
+  base.width = 0; base.height = 0;
+  var troca = rotacao === 90 || rotacao === 270;
+  ctx.save(); ctx.imageSmoothingEnabled = true;
+  tracos.forEach(function(traco){
+    var raio = Math.max(18, traco.r * (troca ? g.dh : g.dw));
+    var pts = traco.pontos.map(function(p){ return pontoFonteParaSaida(p, g, rotacao); });
+    function circulo(cx, cy){
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, raio, 0, Math.PI*2); ctx.clip();
+      ctx.drawImage(pequeno, 0, 0, W, H); ctx.restore();
+    }
+    circulo(pts[0][0], pts[0][1]);
+    for (var i = 1; i < pts.length; i++){
+      var dx = pts[i][0]-pts[i-1][0], dy = pts[i][1]-pts[i-1][1];
+      var passos = Math.max(1, Math.ceil(Math.hypot(dx, dy) / Math.max(8, raio*.45)));
+      for (var j = 1; j <= passos; j++)
+        circulo(pts[i-1][0] + dx*j/passos, pts[i-1][1] + dy*j/passos);
+    }
+  });
+  ctx.restore();
+  pequeno.width = 0; pequeno.height = 0;
+}
 function desenharFoto(ctx, W, H, foto){
   fundoMidia(ctx, W, H);
   if (!foto || !foto.img) return;
   var img = foto.img, di = dimsImg(img);
   if (!di.w) return;
-  var escala = Math.min(W/di.w, H/di.h) * foto.zoom;
-  var dw = di.w*escala, dh = di.h*escala;
-  var x = (W-dw)/2 + foto.ox*W, y = (H-dh)/2 + foto.oy*H;
-  x = limitarPosicao(x, dw, W); y = limitarPosicao(y, dh, H);
-  ctx.drawImage(img, x, y, dw, dh);
+  var g = geometriaMidia(W, H, di.w, di.h, foto);
+  function base(c){ fundoMidia(c, W, H); c.drawImage(img, g.x, g.y, g.dw, g.dh); }
+  base(ctx);
+  aplicarEmbacados(ctx, W, H, foto, g, 0, base);
 }
 
 function desenharTarja(ctx, W, fmt){
   /* FOTO/CARROSSEL (Marcos, 31/12/2026): no feed 4:5 a tarja azul
-     lateral e a logo ficam 25% menores, na proporção visual do editor
+     lateral e a logo ficam 32,5% menores, na proporção visual do editor
      de vídeo. Story segue no tamanho de sempre; vídeo não usa esta função. */
-  var escalaTarja = fmt === "feed" ? 0.75 : 1;
+  var escalaTarja = fmt === "feed" ? 0.675 : 1; /* Modelo C: mais 10% menor que o B (0,75) */
   var bx = 56;
   var bw = Math.round(72*escalaTarja);
   var bh = Math.round(330*escalaTarja);
@@ -1151,6 +1224,7 @@ function desenhar(){
    arrasto livre em qualquer direção enquadra — e o botão vira "Pronto"
    para voltar a rolar. Com mouse, arrastar sempre enquadra. */
 var ajustandoFoto = false, ajustandoVideo = false;
+var embacandoFoto = false, embacandoVideo = false;
 function ligarBotaoAjustar(btnId, canvasId, rotulo, aoAlternar){
   var btn = $(btnId), c = $(canvasId), ligado = false;
   btn.addEventListener("click", function(){
@@ -1178,7 +1252,7 @@ function ligarGestosPrevia(c, op){
     }
     /* captura só quando o gesto é nosso; toque simples fora do modo
        ajustar fica com o navegador, que rola a página */
-    if (e.pointerType === "mouse" || op.ajustando() || ponteiros.size === 2){
+    if (e.pointerType === "mouse" || op.ajustando() || (op.embacando && op.embacando()) || ponteiros.size === 2){
       /* gesto nosso: touch-action:none na hora, para o arraste para cima
          nunca virar rolagem da página nem "puxar para atualizar" */
       c.classList.add("arrastando");
@@ -1189,6 +1263,11 @@ function ligarGestosPrevia(c, op){
     if ((op.bloqueado && op.bloqueado()) || !ponteiros.has(e.pointerId)) return;
     var s = op.estado(); if (!s) return;
     ponteiros.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if (op.embacando && op.embacando() && ponteiros.size === 1 && op.aoEmbacar){
+      var rb = c.getBoundingClientRect();
+      op.aoEmbacar((e.clientX-rb.left)/rb.width, (e.clientY-rb.top)/rb.height, "mover");
+      ultimo = { x:e.clientX, y:e.clientY }; return;
+    }
     var r = c.getBoundingClientRect();
     if (ponteiros.size === 2 && dist0 > 0){
       var p = Array.from(ponteiros.values());
@@ -1219,12 +1298,18 @@ function ligarGestosPrevia(c, op){
       if (op.aoSoltar) op.aoSoltar();
     }
   }
+  c.addEventListener("pointerdown", function(e){
+    if (!(op.embacando && op.embacando()) || !op.aoEmbacar) return;
+    var r = c.getBoundingClientRect();
+    op.aoEmbacar((e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height, "inicio");
+  });
   /* cinto e suspensório para webviews antigas: no modo ajustar (ou na
      pinça), o toque não rola a página de jeito nenhum */
   c.addEventListener("touchmove", function(e){
-    if (op.ajustando() || e.touches.length > 1) e.preventDefault();
+    if (op.ajustando() || (op.embacando && op.embacando()) || e.touches.length > 1) e.preventDefault();
   }, { passive:false });
   c.addEventListener("pointerup", function(e){
+    if (op.embacando && op.embacando() && op.aoEmbacar) op.aoEmbacar(0, 0, "fim");
     var foiToque = inicio && ponteiros.size === 1 && Date.now() - inicio.t < 600 &&
       Math.hypot(e.clientX - inicio.x, e.clientY - inicio.y) < 14;
     inicio = null;
@@ -1240,11 +1325,55 @@ function agendarDesenhoFoto(){
   desenhoFotoPendente = true;
   requestAnimationFrame(function(){ desenhoFotoPendente = false; desenhar(); });
 }
+function atualizarBotoesEmbacar(){
+  var f = atual(), nf = f && normalizarEmbacados(f.embacados).length;
+  $("btnDesfazerEmbacadoFoto").disabled = !nf;
+  $("btnLimparEmbacadoFoto").disabled = !nf;
+  var nv = (typeof vState !== "undefined" && vState) ? normalizarEmbacados(vState.embacados).length : 0;
+  $("vBtnDesfazerEmbacado").disabled = !nv;
+  $("vBtnLimparEmbacado").disabled = !nv;
+}
+function definirEmbacandoFoto(ligado){
+  embacandoFoto = ligado;
+  $("preview").classList.toggle("embacando", ligado);
+  $("btnEmbacarFoto").setAttribute("aria-pressed", String(ligado));
+  $("btnEmbacarFoto").textContent = ligado ? "Pronto — parar de embaçar" : "Embaçar com o dedo";
+  if (ligado && ajustandoFoto) $("btnAjustarFoto").click();
+  if (ligado) toast("Passe o dedo sobre o pedaço que quer embaçar.");
+}
+function marcarEmbacadoFoto(rx, ry, fase){
+  var f = atual(); if (!f || !f.img) return;
+  if (fase === "fim"){ atualizarBotoesEmbacar(); salvarRascunhoAgora(); return; }
+  var fmt = formato === "both" ? previewFmt : formato, F = FORMATOS[fmt], di = dimsImg(f.img);
+  if (!di.w) return;
+  var g = geometriaMidia(F.w, F.h, di.w, di.h, f);
+  var u = (rx*F.w - g.x)/g.dw, v = (ry*F.h - g.y)/g.dh;
+  if (!Array.isArray(f.embacados)) f.embacados = [];
+  if (fase === "inicio") f.embacados.push({ r:58/g.dw, pontos:[[u, v]] });
+  else {
+    var traco = f.embacados[f.embacados.length-1]; if (!traco) return;
+    var ult = traco.pontos[traco.pontos.length-1];
+    if (Math.hypot((u-ult[0])*g.dw, (v-ult[1])*g.dh) < 14) return;
+    traco.pontos.push([u, v]);
+  }
+  agendarDesenhoFoto(); agendarSalvarRascunho();
+}
+$("btnEmbacarFoto").addEventListener("click", function(){ definirEmbacandoFoto(!embacandoFoto); });
+$("btnDesfazerEmbacadoFoto").addEventListener("click", function(){
+  var f = atual(); if (!f || !f.embacados || !f.embacados.length) return;
+  f.embacados.pop(); atualizarBotoesEmbacar(); desenhar(); agendarSalvarRascunho();
+});
+$("btnLimparEmbacadoFoto").addEventListener("click", function(){
+  var f = atual(); if (!f) return;
+  f.embacados = []; atualizarBotoesEmbacar(); desenhar(); agendarSalvarRascunho();
+});
 ligarBotaoAjustar("btnAjustarFoto", "preview", "Ajustar enquadramento da foto",
-  function(ligado){ ajustandoFoto = ligado; });
+  function(ligado){ ajustandoFoto = ligado; if (ligado && embacandoFoto) definirEmbacandoFoto(false); });
 ligarGestosPrevia($("preview"), {
   estado: atual,
   ajustando: function(){ return ajustandoFoto; },
+  embacando: function(){ return embacandoFoto; },
+  aoEmbacar: marcarEmbacadoFoto,
   aoMudar: function(pinca){ if (pinca) sincronizarSliders(); agendarDesenhoFoto(); agendarSalvarRascunho(); },
   aoSoltar: salvarRascunhoAgora
 });
@@ -1312,7 +1441,7 @@ function urlMiniatura(canvas){
 function novaFoto(img, url, nome, exemplo){
   return { img:img, url:url, nome:nome, exemplo:!!exemplo,
     mancheteOn:true, categoria:"TERESÓPOLIS", manchete: exemplo ? "Manchete de exemplo da TV Cidade" : "",
-    fonteNoticia:"", fonteImagens:"", zoom:1, ox:0, oy:0, pos:0 };
+    fonteNoticia:"", fonteImagens:"", zoom:1, ox:0, oy:0, pos:0, embacados:[] };
 }
 function carregarExemplo(){
   var img = new Image();
@@ -1434,7 +1563,7 @@ function sincronizarCampos(){
   $("fManchete").value = f ? f.manchete : "";
   $("fFonteNoticia").value = f ? f.fonteNoticia : "";
   $("fFonteImagens").value = f ? f.fonteImagens : "";
-  sincronizarSliders();
+  sincronizarSliders(); atualizarBotoesEmbacar();
 }
 function sincronizarSliders(){
   var f = atual();
@@ -1835,7 +1964,7 @@ $("btnNovaFoto").addEventListener("click", function(){
    próprio telefone renderiza (canvas + MediaRecorder, com o áudio
    original). Ninguém recebe o material: ele baixa e publica na mão. */
 var vState = { mancheteOn:true, categoria:"TERESÓPOLIS", manchete:"",
-  fonteNoticia:"", fonteImagens:"", zoom:1, ox:0, oy:0, pos:0 };
+  fonteNoticia:"", fonteImagens:"", zoom:1, ox:0, oy:0, pos:0, embacados:[] };
 var vCarregado = false, vUrl = "", vGerando = false, vPreparando = false, vCancelado = false;
 var vRecorder = null, vChunks = [], vMime = "", vExt = "mp4", vSemAudio = false;
 var vSaidaBlob = null, vSaidaUrl = "", vSaidaNome = "";
@@ -2081,15 +2210,16 @@ function desenharQuadroVideo(ctx, W, H, t){
   var LW = 1080, LH = 1920;
   fundoMidia(ctx, LW, LH);
   if (vCarregado && vEl.readyState >= 2 && vEl.videoWidth){
-    var escala = Math.min(LW/vEl.videoWidth, LH/vEl.videoHeight) * vState.zoom;
-    var dw = vEl.videoWidth*escala, dh = vEl.videoHeight*escala;
-    var x = (LW-dw)/2 + vState.ox*LW, y = (LH-dh)/2 + vState.oy*LH;
-    x = limitarPosicao(x, dw, LW); y = limitarPosicao(y, dh, LH);
-    /* vídeo grande (4K): desenha só o recorte visível, já reduzido ao
-       tamanho da prévia — não escala o quadro inteiro a cada desenho */
-    if (dw >= LW && dh >= LH)
-      ctx.drawImage(vEl, -x/escala, -y/escala, LW/escala, LH/escala, 0, 0, LW, LH);
-    else ctx.drawImage(vEl, x, y, dw, dh);
+    var g = geometriaMidia(LW, LH, vEl.videoWidth, vEl.videoHeight, vState);
+    var escala = g.escala, dw = g.dw, dh = g.dh, x = g.x, y = g.y;
+    function baseVideo(c){
+      fundoMidia(c, LW, LH);
+      if (dw >= LW && dh >= LH)
+        c.drawImage(vEl, -x/escala, -y/escala, LW/escala, LH/escala, 0, 0, LW, LH);
+      else c.drawImage(vEl, x, y, dw, dh);
+    }
+    baseVideo(ctx);
+    aplicarEmbacados(ctx, LW, LH, vState, g, 0, baseVideo);
   } else {
     var g = ctx.createLinearGradient(0, 0, 0, LH);
     g.addColorStop(0, "#2653b8"); g.addColorStop(1, "#12275c");
@@ -2177,7 +2307,7 @@ $("vInput").addEventListener("change", async function(e){
   vArquivo = arq; vWcIndisponivel = false; vMotivoReserva = ""; vBytesCache = null; vVideoGrande = null;
   /* vídeo novo entra ORIGINAL (Marcos, 13/12/2026): sem zoom nem
      deslocamento herdados do vídeo/rascunho anterior */
-  vState.zoom = 1; vState.ox = 0; vState.oy = 0;
+  vState.zoom = 1; vState.ox = 0; vState.oy = 0; vState.embacados = []; atualizarBotoesEmbacar();
   if (typeof sincronizarSlidersVideo === "function") sincronizarSlidersVideo();
   $("vAvisoGrande").hidden = true; $("vAvisoGrande").textContent = "";
   if (vUrl) URL.revokeObjectURL(vUrl);
@@ -2294,11 +2424,44 @@ $("vBtnCentralizar").addEventListener("click", function(){
 
 /* gestos na prévia do vídeo: rolagem vertical sempre livre (ver
    ligarGestosPrevia); arrasto livre só no modo ajustar */
+function definirEmbacandoVideo(ligado){
+  embacandoVideo = ligado;
+  $("vPreview").classList.toggle("embacando", ligado);
+  $("vBtnEmbacar").setAttribute("aria-pressed", String(ligado));
+  $("vBtnEmbacar").textContent = ligado ? "Pronto — parar de embaçar" : "Embaçar com o dedo";
+  if (ligado && ajustandoVideo) $("vBtnAjustar").click();
+  if (ligado) toast(vCarregado ? "Passe o dedo sobre o pedaço que quer embaçar." : "Envie o vídeo primeiro, depois embaçe com o dedo.");
+}
+function marcarEmbacadoVideo(rx, ry, fase){
+  if (!vCarregado || !vEl.videoWidth) return;
+  if (fase === "fim"){ atualizarBotoesEmbacar(); salvarRascunhoAgora(); return; }
+  var g = geometriaMidia(1080, 1920, vEl.videoWidth, vEl.videoHeight, vState);
+  var u = (rx*1080 - g.x)/g.dw, v = (ry*1920 - g.y)/g.dh;
+  if (!Array.isArray(vState.embacados)) vState.embacados = [];
+  if (fase === "inicio") vState.embacados.push({ r:58/g.dw, pontos:[[u, v]] });
+  else {
+    var traco = vState.embacados[vState.embacados.length-1]; if (!traco) return;
+    var ult = traco.pontos[traco.pontos.length-1];
+    if (Math.hypot((u-ult[0])*g.dw, (v-ult[1])*g.dh) < 14) return;
+    traco.pontos.push([u, v]);
+  }
+  agendarDesenhoVideo(); agendarSalvarRascunho();
+}
+$("vBtnEmbacar").addEventListener("click", function(){ definirEmbacandoVideo(!embacandoVideo); });
+$("vBtnDesfazerEmbacado").addEventListener("click", function(){
+  if (!vState.embacados || !vState.embacados.length) return;
+  vState.embacados.pop(); atualizarBotoesEmbacar(); desenharVideoPreview(); agendarSalvarRascunho();
+});
+$("vBtnLimparEmbacado").addEventListener("click", function(){
+  vState.embacados = []; atualizarBotoesEmbacar(); desenharVideoPreview(); agendarSalvarRascunho();
+});
 ligarBotaoAjustar("vBtnAjustar", "vPreview", "Ajustar enquadramento do vídeo",
-  function(ligado){ ajustandoVideo = ligado; });
+  function(ligado){ ajustandoVideo = ligado; if (ligado && embacandoVideo) definirEmbacandoVideo(false); });
 ligarGestosPrevia($("vPreview"), {
   estado: function(){ return vState; },
   ajustando: function(){ return ajustandoVideo; },
+  embacando: function(){ return embacandoVideo; },
+  aoEmbacar: marcarEmbacadoVideo,
   bloqueado: function(){ return vGerando; },
   aoMudar: function(pinca){ if (pinca) sincronizarSlidersVideo(); agendarDesenhoVideo(); agendarSalvarRascunho(); },
   aoSoltar: salvarRascunhoAgora,
@@ -2461,6 +2624,21 @@ function desenharQuadroOffline(ctx, W, H, t, cache, fonte, rotacao){
       else ctx.drawImage(fonte, -dw / 2, -dh / 2, dw, dh);
       ctx.restore();
     }
+  }
+  if (fw && fh){
+    var gOff = { escala:escala, dw:dw, dh:dh, x:x, y:y };
+    aplicarEmbacados(ctx, W, H, vState, gOff, rotacao || 0, function(c){
+      fundoMidia(c, W, H);
+      if (!rotacao){
+        if (dw >= W && dh >= H) c.drawImage(fonte, -x/escala, -y/escala, W/escala, H/escala, 0, 0, W, H);
+        else c.drawImage(fonte, x, y, dw, dh);
+      } else {
+        c.save(); c.translate(x + dw/2, y + dh/2); c.rotate(rotacao * Math.PI/180);
+        if (troca) c.drawImage(fonte, -dh/2, -dw/2, dh, dw);
+        else c.drawImage(fonte, -dw/2, -dh/2, dw, dh);
+        c.restore();
+      }
+    });
   }
   ctx.drawImage(cache.texto, 0, Math.round(H * 0.40));
   var dur = duracaoVideo();
@@ -3645,6 +3823,7 @@ function criarFormNuvem(arquivo){
   form.append("etiqueta", (vState.categoria || "TERESÓPOLIS").trim() || "TERESÓPOLIS");
   form.append("manchete", (vState.manchete || "").trim());
   form.append("width", String(vQualidade === 720 ? 720 : 1080));
+  form.append("embacados", JSON.stringify(normalizarEmbacados(vState.embacados)));
   form.append("video", arquivo, "entrada.mp4");
   return form;
 }
@@ -3698,6 +3877,7 @@ function enviarRawNuvem(base, pin, aoProgresso, arquivoEnvio){
     xhr.setRequestHeader("X-Etiqueta", encodeURIComponent((vState.categoria || "TERESÓPOLIS").trim() || "TERESÓPOLIS"));
     xhr.setRequestHeader("X-Manchete", encodeURIComponent((vState.manchete || "").trim()));
     xhr.setRequestHeader("X-Width", String(vQualidade === 720 ? 720 : 1080));
+    xhr.setRequestHeader("X-Embacados", encodeURIComponent(JSON.stringify(normalizarEmbacados(vState.embacados))));
     xhr.setRequestHeader("X-Job-Id", window.__tvCidadeJobId || "");
     xhr.setRequestHeader("Content-Type", (arquivoEnvio && arquivoEnvio.type) || "video/mp4");
     xhr.timeout = 15 * 60 * 1000;
@@ -3958,6 +4138,13 @@ async function gerarVideo(){
     toastLongo(msg + " Não gere neste aparelho: vídeo pesado pode travar.");
     return;
   }
+  if (normalizarEmbacados(vState.embacados).length){
+    /* Segurança: a nuvem atual ainda não aplica o embaçado. Não mandar
+       vídeo de acidente para lá achando que saiu escondido. */
+    if (confirm("Você embaçou um pedaço do vídeo. A nuvem ainda não aplica esse embaçado, então este vídeo precisa gerar NESTE APARELHO para sair escondido (pode demorar/travar).\n\nOK = gerar neste aparelho com o embaçado.\nCancelar = voltar sem gerar."))
+      gerarVideoNoAparelho();
+    return;
+  }
   if (vState.zoom > 1.01 &&
       !confirm("Você deu zoom manual no enquadramento. Na nuvem o vídeo entra inteiro, original, sem esse zoom.\n\nOK = gerar na NUVEM (recomendado, não trava).\nCancelar = gerar NESTE APARELHO com o zoom (pode travar)."))
   { gerarVideoNoAparelho(); return; }
@@ -4100,7 +4287,7 @@ $("vNova").addEventListener("click", function(){
   $("vChipSemVideo").hidden = false;
   $("vBtnContinuar").hidden = true;
   vState = { mancheteOn:true, categoria:"TERESÓPOLIS", manchete:"",
-    fonteNoticia:"", fonteImagens:"", zoom:1, ox:0, oy:0, pos:0 };
+    fonteNoticia:"", fonteImagens:"", zoom:1, ox:0, oy:0, pos:0, embacados:[] };
   $("vCategoria").value = vState.categoria;
   $("vManchete").value = "";
   $("vFonteNoticia").value = "";
