@@ -923,23 +923,32 @@ function desenharFoto(ctx, W, H, foto){
   ctx.drawImage(img, x, y, dw, dh);
 }
 
-function desenharTarja(ctx, W){
-  var bx = 56, bw = 72, bh = 330, ponta = 38;
+function desenharTarja(ctx, W, fmt){
+  /* FOTO/CARROSSEL (Marcos, 31/12/2026): no feed 4:5 a tarja azul
+     lateral e a logo ficam 25% menores, na proporção visual do editor
+     de vídeo. Story segue no tamanho de sempre; vídeo não usa esta função. */
+  var escalaTarja = fmt === "feed" ? 0.75 : 1;
+  var bx = 56;
+  var bw = Math.round(72*escalaTarja);
+  var bh = Math.round(330*escalaTarja);
+  var ponta = Math.round(38*escalaTarja);
   ctx.fillStyle = AZUL; ctx.fillRect(bx, 0, bw, bh);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(bx, bh, bw, ponta);
   ctx.save();
   ctx.translate(bx + bw/2, bh/2);
   ctx.rotate(-Math.PI/2); /* nome lido de BAIXO PARA CIMA (Marcos, 13/12/2026) */
   ctx.fillStyle = "#ffffff";
-  ctx.font = "500 46px Inter, sans-serif";
+  ctx.font = "500 " + Math.round(46*escalaTarja) + "px Inter, sans-serif";
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillText("TV Cidade", 0, 2);
   ctx.restore();
   if (logo.complete && logo.naturalWidth){
-    var d = 154, cx = bx + bw/2;
+    var d = Math.round(154*escalaTarja), cx = bx + bw/2;
     ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 4;
-    ctx.drawImage(logo, cx - d/2, bh + ponta + 20, d, d);
+    ctx.shadowColor = "rgba(0,0,0,.35)";
+    ctx.shadowBlur = Math.round(18*escalaTarja);
+    ctx.shadowOffsetY = Math.round(4*escalaTarja);
+    ctx.drawImage(logo, cx - d/2, bh + ponta + Math.round(20*escalaTarja), d, d);
     ctx.restore();
   }
 }
@@ -965,21 +974,25 @@ function desenharTexto(ctx, W, H, foto, fmt){
   var maxW = fmt === "story" ? W - margem - 170 : W - margem - 120;
   var base = H - (fmt === "story" ? 430 : 200) - foto.pos*4.2; /* pos 0..100 sobe até 420px */
 
+  /* FOTO/CARROSSEL (Marcos, 31/12/2026): no feed 4:5 o bloco fica
+     proporcional ao editor de vídeo (9:16), 20% menor que antes.
+     Story e vídeo seguem no tamanho de sempre. */
+  var escalaTexto = fmt === "feed" ? 0.8 : 1;
   /* mede de baixo para cima: fontes, manchete, etiqueta */
-  var fonteH = fontes.length ? fontes.length*38 + 14 : 0;
+  var fonteH = fontes.length ? fontes.length*Math.round(38*escalaTexto) + Math.round(14*escalaTexto) : 0;
   /* Tamanho FIXO definitivo: nunca aumenta na frase curta nem reduz na
      longa. A quebra é em até 4 linhas pelo texto curto; se passar disso,
      o editor mantém o tamanho (não trunca em silêncio) e o aviso no campo
      manda encurtar, com o detalhe indo para a legenda. */
-  var tamanho = MANCHETE_TAMANHO, linhas = [];
+  var tamanho = Math.round(MANCHETE_TAMANHO*escalaTexto), linhas = [];
   if (manchete){
     ctx.font = tamanho + 'px "Bebas Neue", sans-serif';
     linhas = quebrarTexto(ctx, manchete, maxW);
   }
-  var linhaH = MANCHETE_LINHA_H;
+  var linhaH = Math.round(MANCHETE_LINHA_H*escalaTexto);
   var mancheteH = linhas.length ? linhas.length*linhaH : 0;
-  var pillH = categoria ? 52 : 0; /* etiqueta proporcional à manchete menor */
-  var pillGap = categoria && manchete ? 20 : 0;
+  var pillH = categoria ? Math.round(52*escalaTexto) : 0; /* etiqueta proporcional à manchete */
+  var pillGap = categoria && manchete ? Math.round(20*escalaTexto) : 0;
 
   var y = base - fonteH; /* base da manchete */
 
@@ -989,7 +1002,7 @@ function desenharTexto(ctx, W, H, foto, fmt){
      sem virar o degradê escuro agressivo — a foto continua visível atrás
      do texto, padrão G1. */
   var topoBloco = y - mancheteH - pillGap - pillH;
-  var inicio = Math.min(H*0.50, topoBloco - 300);
+  var inicio = Math.min(H*0.50, topoBloco - Math.round(300*escalaTexto));
   var g = ctx.createLinearGradient(0, inicio, 0, H);
   g.addColorStop(0, "rgba(0,0,0,0)");
   g.addColorStop(0.35, "rgba(0,0,0,.28)");
@@ -998,11 +1011,11 @@ function desenharTexto(ctx, W, H, foto, fmt){
   g.addColorStop(1, "rgba(0,0,0,.84)");
   ctx.fillStyle = g; ctx.fillRect(0, inicio, W, H - inicio);
   if (fontes.length){
-    ctx.font = "600 27px Inter, sans-serif";
+    ctx.font = "600 " + Math.round(27*escalaTexto) + "px Inter, sans-serif";
     ctx.fillStyle = "rgba(255,255,255,.92)";
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 1;
-    fontes.forEach(function(f, i){ ctx.fillText(f, margem, base - (fontes.length-1-i)*38); });
+    fontes.forEach(function(f, i){ ctx.fillText(f, margem, base - (fontes.length-1-i)*Math.round(38*escalaTexto)); });
     ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   }
   if (linhas.length){
@@ -1016,16 +1029,16 @@ function desenharTexto(ctx, W, H, foto, fmt){
     ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   }
   if (categoria){
-    ctx.font = "800 29px Inter, sans-serif";
+    ctx.font = "800 " + Math.round(29*escalaTexto) + "px Inter, sans-serif";
     var tw = ctx.measureText(categoria).width;
-    var pw = tw + 40, py = y - mancheteH - pillGap - pillH;
+    var pw = tw + Math.round(40*escalaTexto), py = y - mancheteH - pillGap - pillH;
     ctx.fillStyle = VERMELHO;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(margem, py, pw, pillH, pillH/2);
     else ctx.rect(margem, py, pw, pillH);
     ctx.fill();
     ctx.fillStyle = "#ffffff"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-    ctx.fillText(categoria, margem + 20, py + pillH/2 + 1);
+    ctx.fillText(categoria, margem + Math.round(20*escalaTexto), py + pillH/2 + 1);
   }
 }
 
@@ -1055,7 +1068,7 @@ function renderArte(canvas, foto, fmt, escala, capa){
   desenharFoto(ctx, f.w, f.h, foto);
   if (capa !== false){
     desenharTexto(ctx, f.w, f.h, foto, fmt);
-    desenharTarja(ctx, f.w);
+    desenharTarja(ctx, f.w, fmt);
   } else {
     desenharLogoMarca(ctx, f.w);
   }
