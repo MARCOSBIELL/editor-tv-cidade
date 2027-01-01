@@ -458,7 +458,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
           <button class="btn-ajustar btn-embacar" id="vBtnEmbacar" type="button" aria-pressed="false">Embaçar com o dedo</button>
           <div class="linha-modo-embacar" role="group" aria-label="Forma de embaçar no vídeo"><button type="button" data-modo-embacar="retangulo" aria-pressed="true">▭ Quadrado</button><button type="button" data-modo-embacar="forma" aria-pressed="false">◯ Forma livre</button><button type="button" data-modo-embacar="traco" aria-pressed="false">✎ Pincel</button></div>
           <div class="linha-embacar"><button id="vBtnDesfazerEmbacado" type="button" disabled>Desfazer</button><button id="vBtnLimparEmbacado" type="button" disabled>Limpar</button></div>
-          <div class="timer-embacado" id="vTimerEmbacado"><p id="vTimerTexto">Embaçado: marque a área no vídeo</p><div class="timer-botoes"><button id="vTimerEntrada" type="button" disabled>● Marcar entrada aqui</button><button id="vTimerSaida" type="button" disabled>■ Marcar saída aqui</button></div><div class="timer-campos"><label>Entrada (s)<input id="vTimerInicio" disabled type="number" min="0" step="0.5" inputmode="decimal"></label><label>Saída (s)<input id="vTimerFim" disabled type="number" min="0" step="0.5" inputmode="decimal" placeholder="marcar"></label></div></div>
+          <div class="timer-embacado" id="vTimerEmbacado"><p id="vTimerTexto">Embaçado: marque a área no vídeo</p><div class="timer-botoes"><button id="vTimerEntrada" type="button">● Marcar entrada aqui</button><button id="vTimerSaida" type="button">■ Marcar saída aqui</button></div><div class="timer-campos"><label>Entrada (s)<input id="vTimerInicio" type="number" min="0" step="0.5" inputmode="decimal"></label><label>Saída (s)<input id="vTimerFim" type="number" min="0" step="0.5" inputmode="decimal" placeholder="marcar"></label></div></div>
         </section>
         <button class="btn-continuar" id="vBtnContinuar" type="button">Vídeo pronto para manchete ↓</button>
         <button class="btn-ajustar" id="vBtnAjustar" type="button" aria-pressed="false">Ajustar enquadramento</button>
@@ -1030,7 +1030,7 @@ function aplicarEmbacados(ctx, W, H, estado, g, rotacao, desenharBase, opcoes){
   var tracos = normalizarEmbacados(estado && estado.embacados);
   if (!tracos.length || !g) return;
   var tempo = (opcoes && isFinite(opcoes.tempo)) ? opcoes.tempo : null;
-  function ativo(item){ return tempo === null || ((item.inicio == null || tempo >= item.inicio) && (item.fim == null || tempo < item.fim)); }
+  function ativo(item){ return tempo === null || ((item.inicio == null || tempo + .002 >= item.inicio) && (item.fim == null || tempo < item.fim)); }
   var temTraco = tracos.some(function(t){ return ativo(t) && t.tipo === "traco"; });
   var temArea = tracos.some(function(t){ return ativo(t) && t.tipo !== "traco"; });
   if (!temTraco && !temArea && !(opcoes && opcoes.contorno)) return;
@@ -1455,7 +1455,7 @@ function ligarGestosPrevia(c, op){
     soltar(e);
     if (foiToque && op.aoToque) op.aoToque();
   });
-  c.addEventListener("pointercancel", function(e){ inicio = null; soltar(e); });
+  c.addEventListener("pointercancel", function(e){ inicio = null; if (op.embacando && op.embacando() && op.aoEmbacar) op.aoEmbacar(0, 0, "fim"); soltar(e); });
 }
 /* redesenho no máximo um por quadro, mesmo com o dedo se mexendo rápido */
 var desenhoFotoPendente = false;
@@ -2567,6 +2567,11 @@ $("vBtnCentralizar").addEventListener("click", function(){
 /* gestos na prévia do vídeo: rolagem vertical sempre livre (ver
    ligarGestosPrevia); arrasto livre só no modo ajustar */
 var modoEmbacarVideo = "retangulo"; /* padrão: abrir quadrado/retângulo puxando */
+/* Modelo I — entrada nunca no futuro: pontos gravados no milissegundo,
+   sempre para baixo. Arredondar para o décimo punha a entrada até 50ms
+   à frente do quadro pausado e o embaçado não aparecia. */
+var entradaPendenteEmbacado = null, saidaPendenteEmbacado = null;
+function tempoPontoEmbacado(t){ return Math.floor(Math.max(0, Number(t) || 0) * 1000) / 1000; }
 var ancoraEmbacadoVideo = null;
 function definirEmbacandoVideo(ligado){
   embacandoVideo = ligado;
@@ -2574,6 +2579,11 @@ function definirEmbacandoVideo(ligado){
   $("vBtnEmbacar").setAttribute("aria-pressed", String(ligado));
   $("vBtnEmbacar").textContent = ligado ? "Pronto — parar de embaçar" : "Embaçar com o dedo";
   if (ligado && ajustandoVideo) $("vBtnAjustar").click();
+  if (ligado && vCarregado){
+    var rPrev = $("vPreview").getBoundingClientRect();
+    if (rPrev.bottom < 90 || rPrev.top > window.innerHeight - 90)
+      $("vPreview").scrollIntoView({ behavior:"smooth", block:"center" });
+  }
   if (ligado) toast(!vCarregado ? "Envie o vídeo primeiro, depois embaçe com o dedo." :
     modoEmbacarVideo === "retangulo" ? "Pause no ponto de entrada, toque e puxe com o dedo para abrir o quadrado sobre o rosto. Depois avance até o ponto de saída e toque em Marcar saída aqui." :
     modoEmbacarVideo === "forma" ? "Desenhe com o dedo um círculo ou quadrado em volta do pedaço que quer esconder." :
@@ -2593,6 +2603,11 @@ function marcarEmbacadoVideo(rx, ry, fase){
     if (ultimo && ultimo.tipo === "forma" && ultimo.pontos.length < 3)
       vState.embacados.pop();
     ancoraEmbacadoVideo = null;
+    var ultFim = vState.embacados[vState.embacados.length-1];
+    if (ultFim){
+      if (ultFim.fim == null) delete ultFim.fim;
+      entradaPendenteEmbacado = null; saidaPendenteEmbacado = null;
+    }
     atualizarBotoesEmbacar(); desenharVideoPreview(); salvarRascunhoAgora();
     var ult2 = vState.embacados[vState.embacados.length-1];
     if (ult2 && ult2.fim == null)
@@ -2605,13 +2620,16 @@ function marcarEmbacadoVideo(rx, ry, fase){
     ancoraEmbacadoVideo = [u, v];
     /* entrada = ponto atual do video; saida fica em aberto ate ele
        avancar e tocar em "Marcar saida aqui". Sem duracao automatica. */
-    var iniT = Math.round((vEl.currentTime || 0) * 10) / 10;
+    var iniT = entradaPendenteEmbacado != null ? entradaPendenteEmbacado
+             : tempoPontoEmbacado(vEl.currentTime || 0);
+    var fimT = (saidaPendenteEmbacado != null && saidaPendenteEmbacado > iniT)
+             ? saidaPendenteEmbacado : null;
     if (modoEmbacarVideo === "retangulo")
-      vState.embacados.push({ tipo:"retangulo", x:u, y:v, w:0, h:0, inicio:iniT });
+      vState.embacados.push({ tipo:"retangulo", x:u, y:v, w:0, h:0, inicio:iniT, fim:fimT });
     else if (modoEmbacarVideo === "forma")
-      vState.embacados.push({ tipo:"forma", pontos:[[u, v]], inicio:iniT });
+      vState.embacados.push({ tipo:"forma", pontos:[[u, v]], inicio:iniT, fim:fimT });
     else
-      vState.embacados.push({ tipo:"traco", r:58/g.dw, pontos:[[u, v]], inicio:iniT });
+      vState.embacados.push({ tipo:"traco", r:58/g.dw, pontos:[[u, v]], inicio:iniT, fim:fimT });
   } else {
     var item = vState.embacados[vState.embacados.length-1]; if (!item) return;
     if (item.tipo === "retangulo" && ancoraEmbacadoVideo){
@@ -2637,11 +2655,20 @@ function atualizarTimerEmbacado(){
   var caixa = $("vTimerEmbacado"); if (!caixa) return;
   var item = ultimoEmbacadoVideo();
   caixa.hidden = false;
-  ["vTimerEntrada","vTimerSaida","vTimerInicio","vTimerFim"].forEach(function(id){ $(id).disabled = !item; });
+  ["vTimerEntrada","vTimerSaida","vTimerInicio","vTimerFim"].forEach(function(id){ $(id).disabled = false; });
   if (!item){
-    $("vTimerTexto").textContent = "Embaçado: marque a área no vídeo";
-    if (document.activeElement !== $("vTimerInicio")) $("vTimerInicio").value = "";
-    if (document.activeElement !== $("vTimerFim")) $("vTimerFim").value = "";
+    $("vTimerTexto").textContent =
+      entradaPendenteEmbacado != null && saidaPendenteEmbacado != null
+        ? "Entrada " + fmtTempo(entradaPendenteEmbacado) + " → saída " + fmtTempo(saidaPendenteEmbacado) + " · agora marque a área no vídeo"
+      : entradaPendenteEmbacado != null
+        ? "Entrada " + fmtTempo(entradaPendenteEmbacado) + " · marque a área no vídeo"
+      : saidaPendenteEmbacado != null
+        ? "Saída " + fmtTempo(saidaPendenteEmbacado) + " · marque a área no vídeo"
+        : "Embaçado: marque a área no vídeo";
+    if (document.activeElement !== $("vTimerInicio"))
+      $("vTimerInicio").value = entradaPendenteEmbacado != null ? entradaPendenteEmbacado : "";
+    if (document.activeElement !== $("vTimerFim"))
+      $("vTimerFim").value = saidaPendenteEmbacado != null ? saidaPendenteEmbacado : "";
     return;
   }
   var ini = item.inicio, fim = item.fim;
@@ -2662,8 +2689,14 @@ function ultimoItemBruto(){
   return vState.embacados[vState.embacados.length-1];
 }
 function definirEntradaEmbacado(t, avisar){
-  var item = ultimoItemBruto(); if (!item) return;
-  t = Math.round(Math.max(0, Number(t) || 0) * 10) / 10;
+  t = tempoPontoEmbacado(t);
+  var item = ultimoItemBruto();
+  if (!item){
+    entradaPendenteEmbacado = t;
+    if (saidaPendenteEmbacado != null && saidaPendenteEmbacado <= t) saidaPendenteEmbacado = null;
+    if (avisar) toast("Entrada do embaçado marcada em " + fmtTempo(t) + ". Agora marque a área no vídeo.");
+    atualizarTimerEmbacado(); agendarSalvarRascunho(); return;
+  }
   item.inicio = t;
   if (item.fim != null && item.fim <= t){
     delete item.fim;
@@ -2672,8 +2705,17 @@ function definirEntradaEmbacado(t, avisar){
   atualizarTimerEmbacado(); desenharVideoPreview(); agendarSalvarRascunho();
 }
 function definirSaidaEmbacado(t, avisar){
-  var item = ultimoItemBruto(); if (!item) return;
-  t = Math.round(Math.max(0, Number(t) || 0) * 10) / 10;
+  t = tempoPontoEmbacado(t);
+  var item = ultimoItemBruto();
+  if (!item){
+    if (entradaPendenteEmbacado != null && t <= entradaPendenteEmbacado){
+      if (avisar) toast("A saída precisa ser depois da entrada (" + fmtTempo(entradaPendenteEmbacado) + "). Avance o vídeo e marque de novo.");
+      atualizarTimerEmbacado(); return;
+    }
+    saidaPendenteEmbacado = t;
+    if (avisar) toast("Saída do embaçado marcada em " + fmtTempo(t) + ". Agora marque a área no vídeo.");
+    atualizarTimerEmbacado(); agendarSalvarRascunho(); return;
+  }
   if (item.inicio != null && t <= item.inicio){
     if (avisar) toast("A saída precisa ser depois da entrada (" + fmtTempo(item.inicio) + "). Avance o vídeo e marque de novo.");
     atualizarTimerEmbacado(); return;
@@ -2709,10 +2751,12 @@ document.querySelectorAll("[data-modo-embacar]").forEach(function(b){
   });
 });
 $("vBtnDesfazerEmbacado").addEventListener("click", function(){
-  if (!vState.embacados || !vState.embacados.length) return;
+  entradaPendenteEmbacado = null; saidaPendenteEmbacado = null;
+  if (!vState.embacados || !vState.embacados.length){ atualizarTimerEmbacado(); return; }
   vState.embacados.pop(); atualizarBotoesEmbacar(); desenharVideoPreview(); agendarSalvarRascunho();
 });
 $("vBtnLimparEmbacado").addEventListener("click", function(){
+  entradaPendenteEmbacado = null; saidaPendenteEmbacado = null;
   vState.embacados = []; atualizarBotoesEmbacar(); desenharVideoPreview(); agendarSalvarRascunho();
 });
 ligarBotaoAjustar("vBtnAjustar", "vPreview", "Ajustar enquadramento do vídeo",
