@@ -105,6 +105,17 @@ main{max-width:1180px;margin:0 auto;padding:16px 14px 40px}
 .linha-embacar{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 .linha-embacar button{min-height:46px;border-radius:12px;border:1px solid var(--linha);background:var(--painel2);color:var(--texto);font-weight:800;font-size:14px}
 .linha-embacar button:disabled{opacity:.35}
+.linha-modo-embacar{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px}
+.linha-modo-embacar button{min-height:46px;border-radius:12px;border:1px solid var(--linha);background:var(--painel2);color:var(--texto);font-weight:800;font-size:13px;padding:6px}
+.linha-modo-embacar button[aria-pressed="true"]{background:#8a5a00;border-color:#ffcf5c;color:#fff}
+.timer-embacado{margin-top:10px;padding:12px;border:1px solid #ffcf5c;border-radius:12px;background:var(--painel2)}
+.timer-embacado[hidden]{display:none}
+.timer-embacado p{margin:0 0 10px;font-weight:800;font-size:14px}
+.timer-campos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.timer-campos label{font-size:13px;font-weight:700}
+.timer-campos input{width:100%;min-height:46px;margin-top:4px;border-radius:10px;border:1px solid var(--linha);background:var(--painel);color:var(--texto);font-size:17px;padding:6px 10px;box-sizing:border-box}
+.timer-botoes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px}
+.timer-botoes button{min-height:46px;border-radius:12px;border:1px solid var(--linha);background:var(--painel);color:var(--texto);font-weight:800;font-size:13px;padding:6px}
 .btn-continuar{width:100%;min-height:56px;margin-top:12px;border:0;border-radius:14px;background:var(--vermelho);
   color:#fff;font-weight:900;font-size:16px}
 @media(max-width:899px){
@@ -425,11 +436,13 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
           <span class="v-tempo" id="vTempo">0:00 / 0:00</span>
         </div>
         <button class="btn-continuar" id="vBtnContinuar" type="button" hidden>Vídeo pronto — preencher manchete ↓</button>
-        <p class="dica-arrastar" id="dicaVideo"><strong>Arraste o vídeo para a esquerda ou direita com um dedo</strong> sobre a prévia. Para arrastar também para cima/baixo, toque em “Ajustar enquadramento”. Para esconder um pedaço, toque em “Embaçar com o dedo” e passe o dedo sobre a área. Para enquadrar, toque no botão abaixo e arraste o vídeo, ou use a pinça e o zoom. Os textos são salvos automaticamente neste aparelho, mesmo se a página recarregar.<br>
+        <p class="dica-arrastar" id="dicaVideo"><strong>Arraste o vídeo para a esquerda ou direita com um dedo</strong> sobre a prévia. Para arrastar também para cima/baixo, toque em “Ajustar enquadramento”. Para esconder um pedaço por 10 segundos a partir do ponto atual do vídeo, toque em “Embaçar com o dedo”, escolha Quadrado e puxe com o dedo para abrir a área — ou Forma livre e desenhe um círculo/quadrado em volta. Para enquadrar, toque no botão abaixo e arraste o vídeo, ou use a pinça e o zoom. Os textos são salvos automaticamente neste aparelho, mesmo se a página recarregar.<br>
           A tarja desce no início, fica 10 segundos com o ponteiro azul e recolhe — a logo fica como marca d'água.</p>
         <button class="btn-ajustar" id="vBtnAjustar" type="button" aria-pressed="false">Ajustar enquadramento do vídeo</button>
         <button class="btn-ajustar btn-embacar" id="vBtnEmbacar" type="button" aria-pressed="false">Embaçar com o dedo</button>
+        <div class="linha-modo-embacar" role="group" aria-label="Forma de embaçar no vídeo"><button type="button" data-modo-embacar="retangulo" aria-pressed="true">▭ Quadrado</button><button type="button" data-modo-embacar="forma" aria-pressed="false">◯ Forma livre</button><button type="button" data-modo-embacar="traco" aria-pressed="false">✎ Pincel</button></div>
         <div class="linha-embacar"><button id="vBtnDesfazerEmbacado" type="button" disabled>Desfazer embaçado</button><button id="vBtnLimparEmbacado" type="button" disabled>Limpar embaçado</button></div>
+        <div class="timer-embacado" id="vTimerEmbacado" hidden><p id="vTimerTexto">Último embaçado</p><div class="timer-campos"><label>Começa (segundos)<input id="vTimerInicio" type="number" min="0" step="0.5" inputmode="decimal"></label><label>Termina (segundos)<input id="vTimerFim" type="number" min="0" step="0.5" inputmode="decimal"></label></div><div class="timer-botoes"><button id="vTimerAgora" type="button">Começa aqui</button><button id="vTimer10" type="button">Dura 10s</button><button id="vTimerTodo" type="button">Vídeo todo</button></div></div>
         <label class="btn-upload" id="vBtnUploadTopo" for="vInput" tabindex="0" role="button">＋ Enviar vídeo bruto (MP4 ou MOV)</label>
       </div>
     </section>
@@ -929,13 +942,32 @@ function limitarPosicao(v, tamanho, total){
    r = raio como fração da largura original. */
 function normalizarEmbacados(v){
   if (!Array.isArray(v)) return [];
-  return v.slice(0, 80).map(function(s){
-    var pts = (s && Array.isArray(s.pontos) ? s.pontos : []).slice(0, 600)
+  function num(n, lo, hi, padrao){ return limitarNum(n, lo, hi, padrao); }
+  function pontosValidos(s, max){
+    return (s && Array.isArray(s.pontos) ? s.pontos : []).slice(0, max)
       .filter(function(p){ return Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]); })
-      .map(function(p){ return [Math.min(1.1, Math.max(-.1, Number(p[0]))),
-                                Math.min(1.1, Math.max(-.1, Number(p[1])))]; });
-    return { r:limitarNum(s && s.r, .005, .25, .05), pontos:pts };
-  }).filter(function(s){ return s.pontos.length; });
+      .map(function(p){ return [num(p[0], -.1, 1.1, 0), num(p[1], -.1, 1.1, 0)]; });
+  }
+  function tempoItem(s){
+    if (!isFinite(s.inicio) || !isFinite(s.fim)) return {};
+    var ini = num(s.inicio, 0, 86400, 0), fim = num(s.fim, 0, 86400, 0);
+    return fim > ini ? { inicio:ini, fim:fim } : {};
+  }
+  return v.slice(0, 80).map(function(s){
+    if (!s) return null;
+    if (s.tipo === "retangulo"){
+      var w = num(s.w, 0, 1.2, 0), h = num(s.h, 0, 1.2, 0);
+      if (w <= 0 || h <= 0) return null;
+      return Object.assign({ tipo:"retangulo", x:num(s.x, -.1, 1.1, 0), y:num(s.y, -.1, 1.1, 0), w:w, h:h }, tempoItem(s));
+    }
+    if (s.tipo === "forma"){
+      var pf = pontosValidos(s, 600);
+      return pf.length >= 3 ? Object.assign({ tipo:"forma", pontos:pf }, tempoItem(s)) : null;
+    }
+    /* traço/pincel (formato antigo, sem tipo) — foto e vídeo */
+    var pts = pontosValidos(s, 600);
+    return pts.length ? Object.assign({ tipo:"traco", r:num(s.r, .005, .25, .05), pontos:pts }, tempoItem(s)) : null;
+  }).filter(Boolean);
 }
 function geometriaMidia(W, H, sw, sh, estado){
   var escala = Math.min(W/sw, H/sh) * ((estado && estado.zoom) || 1);
@@ -951,27 +983,90 @@ function pontoFonteParaSaida(p, g, rotacao){
   if (rotacao === 180) return [g.x + g.dw - u*g.dw, g.y + g.dh - v*g.dh];
   return [g.x + u*g.dw, g.y + v*g.dh];
 }
-function aplicarEmbacados(ctx, W, H, estado, g, rotacao, desenharBase){
+function aplicarEmbacados(ctx, W, H, estado, g, rotacao, desenharBase, opcoes){
   var tracos = normalizarEmbacados(estado && estado.embacados);
   if (!tracos.length || !g) return;
+  var tempo = (opcoes && isFinite(opcoes.tempo)) ? opcoes.tempo : null;
+  function ativo(item){ return tempo === null || item.inicio == null || (tempo >= item.inicio && tempo < item.fim); }
+  var temTraco = tracos.some(function(t){ return ativo(t) && t.tipo === "traco"; });
+  var temArea = tracos.some(function(t){ return ativo(t) && t.tipo !== "traco"; });
+  if (!temTraco && !temArea && !(opcoes && opcoes.contorno)) return;
   var tr = ctx.getTransform ? ctx.getTransform() : null;
   var escala = Math.max(.25, Math.min(1, Math.abs(tr && tr.a) || 1));
   var base = document.createElement("canvas");
-  base.width = Math.max(2, Math.round(W*escala)); base.height = Math.max(2, Math.round(H*escala));
-  var bctx = base.getContext("2d"); bctx.scale(escala, escala); desenharBase(bctx);
+  if (temTraco || temArea){
+    base.width = Math.max(2, Math.round(W*escala)); base.height = Math.max(2, Math.round(H*escala));
+    var bctx = base.getContext("2d"); bctx.scale(escala, escala); desenharBase(bctx);
+  }
   /* reduz forte e amplia de volta: embaça/mosaica sem depender de
-     ctx.filter (nem todo navegador de celular tem) */
-  var pequeno = document.createElement("canvas");
-  pequeno.width = Math.max(2, Math.round(W/22)); pequeno.height = Math.max(2, Math.round(H/22));
-  var pctx = pequeno.getContext("2d");
-  pctx.imageSmoothingEnabled = true;
-  pctx.drawImage(base, 0, 0, pequeno.width, pequeno.height);
+     ctx.filter (nem todo navegador de celular tem).
+     Pincel: /48. Área (retângulo/forma): /96 sem suavizar —
+     mosaico bem mais forte, para placa/rosto não serem lidos. */
+  function reduzido(divisor){
+    var c = document.createElement("canvas");
+    c.width = Math.max(2, Math.round(W/divisor)); c.height = Math.max(2, Math.round(H/divisor));
+    var cx = c.getContext("2d"); cx.imageSmoothingEnabled = true;
+    cx.drawImage(base, 0, 0, c.width, c.height);
+    return c;
+  }
+  var pequeno = temTraco ? reduzido(48) : null;
+  var forte = temArea ? reduzido(96) : null;
   base.width = 0; base.height = 0;
   var troca = rotacao === 90 || rotacao === 270;
-  ctx.save(); ctx.imageSmoothingEnabled = true;
-  tracos.forEach(function(traco){
-    var raio = Math.max(18, traco.r * (troca ? g.dh : g.dw));
-    var pts = traco.pontos.map(function(p){ return pontoFonteParaSaida(p, g, rotacao); });
+  ctx.save();
+  tracos.forEach(function(item){
+    if (!ativo(item)){
+      /* fora do timer: só o contorno na prévia, sem embaçar */
+      if (opcoes && opcoes.contorno){
+        ctx.save(); ctx.strokeStyle = "rgba(255,207,92,.65)"; ctx.lineWidth = Math.max(3, W/270); ctx.setLineDash([8, 8]);
+        if (item.tipo === "retangulo"){
+          var a0 = pontoFonteParaSaida([item.x, item.y], g, rotacao);
+          var b0 = pontoFonteParaSaida([item.x + item.w, item.y + item.h], g, rotacao);
+          ctx.strokeRect(Math.min(a0[0],b0[0]), Math.min(a0[1],b0[1]), Math.abs(b0[0]-a0[0]), Math.abs(b0[1]-a0[1]));
+        } else {
+          var pts0 = item.pontos.map(function(p){ return pontoFonteParaSaida(p, g, rotacao); });
+          ctx.beginPath(); ctx.moveTo(pts0[0][0], pts0[0][1]);
+          for (var q = 1; q < pts0.length; q++) ctx.lineTo(pts0[q][0], pts0[q][1]);
+          if (item.tipo === "forma") ctx.closePath();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      return;
+    }
+    if (item.tipo === "retangulo"){
+      var a = pontoFonteParaSaida([item.x, item.y], g, rotacao);
+      var b = pontoFonteParaSaida([item.x + item.w, item.y + item.h], g, rotacao);
+      var rx = Math.min(a[0], b[0]), ry = Math.min(a[1], b[1]);
+      var rw = Math.abs(b[0]-a[0]), rh = Math.abs(b[1]-a[1]);
+      ctx.save(); ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip();
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(forte, 0, 0, W, H); ctx.restore();
+      if (opcoes && opcoes.contorno){
+        ctx.save(); ctx.strokeStyle = "#ffcf5c"; ctx.lineWidth = Math.max(3, W/270);
+        ctx.setLineDash([14, 10]); ctx.strokeRect(rx, ry, rw, rh); ctx.restore();
+      }
+      return;
+    }
+    if (item.tipo === "forma"){
+      var ptsF = item.pontos.map(function(p){ return pontoFonteParaSaida(p, g, rotacao); });
+      ctx.save(); ctx.beginPath();
+      ctx.moveTo(ptsF[0][0], ptsF[0][1]);
+      for (var k = 1; k < ptsF.length; k++) ctx.lineTo(ptsF[k][0], ptsF[k][1]);
+      ctx.closePath(); ctx.clip();
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(forte, 0, 0, W, H); ctx.restore();
+      if (opcoes && opcoes.contorno){
+        ctx.save(); ctx.strokeStyle = "#ffcf5c"; ctx.lineWidth = Math.max(3, W/270);
+        ctx.setLineDash([14, 10]); ctx.beginPath();
+        ctx.moveTo(ptsF[0][0], ptsF[0][1]);
+        for (var m = 1; m < ptsF.length; m++) ctx.lineTo(ptsF[m][0], ptsF[m][1]);
+        ctx.closePath(); ctx.stroke(); ctx.restore();
+      }
+      return;
+    }
+    /* pincel (foto mantém; vídeo continua disponível) */
+    ctx.imageSmoothingEnabled = true;
+    var raio = Math.max(18, item.r * (troca ? g.dh : g.dw));
+    var pts = item.pontos.map(function(p){ return pontoFonteParaSaida(p, g, rotacao); });
     function circulo(cx, cy){
       ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, raio, 0, Math.PI*2); ctx.clip();
       ctx.drawImage(pequeno, 0, 0, W, H); ctx.restore();
@@ -985,7 +1080,8 @@ function aplicarEmbacados(ctx, W, H, estado, g, rotacao, desenharBase){
     }
   });
   ctx.restore();
-  pequeno.width = 0; pequeno.height = 0;
+  if (pequeno){ pequeno.width = 0; pequeno.height = 0; }
+  if (forte){ forte.width = 0; forte.height = 0; }
 }
 function desenharFoto(ctx, W, H, foto){
   fundoMidia(ctx, W, H);
@@ -1332,6 +1428,7 @@ function atualizarBotoesEmbacar(){
   var nv = (typeof vState !== "undefined" && vState) ? normalizarEmbacados(vState.embacados).length : 0;
   $("vBtnDesfazerEmbacado").disabled = !nv;
   $("vBtnLimparEmbacado").disabled = !nv;
+  if (typeof atualizarTimerEmbacado === "function") atualizarTimerEmbacado();
 }
 function definirEmbacandoFoto(ligado){
   embacandoFoto = ligado;
@@ -1349,7 +1446,7 @@ function marcarEmbacadoFoto(rx, ry, fase){
   var g = geometriaMidia(F.w, F.h, di.w, di.h, f);
   var u = (rx*F.w - g.x)/g.dw, v = (ry*F.h - g.y)/g.dh;
   if (!Array.isArray(f.embacados)) f.embacados = [];
-  if (fase === "inicio") f.embacados.push({ r:58/g.dw, pontos:[[u, v]] });
+  if (fase === "inicio") f.embacados.push({ tipo:"traco", r:58/g.dw, pontos:[[u, v]] });
   else {
     var traco = f.embacados[f.embacados.length-1]; if (!traco) return;
     var ult = traco.pontos[traco.pontos.length-1];
@@ -2219,7 +2316,7 @@ function desenharQuadroVideo(ctx, W, H, t){
       else c.drawImage(vEl, x, y, dw, dh);
     }
     baseVideo(ctx);
-    aplicarEmbacados(ctx, LW, LH, vState, g, 0, baseVideo);
+    aplicarEmbacados(ctx, LW, LH, vState, g, 0, baseVideo, { contorno:!vGerando, tempo:(vCarregado ? t : null) });
   } else {
     var g = ctx.createLinearGradient(0, 0, 0, LH);
     g.addColorStop(0, "#2653b8"); g.addColorStop(1, "#12275c");
@@ -2424,30 +2521,118 @@ $("vBtnCentralizar").addEventListener("click", function(){
 
 /* gestos na prévia do vídeo: rolagem vertical sempre livre (ver
    ligarGestosPrevia); arrasto livre só no modo ajustar */
+var modoEmbacarVideo = "retangulo"; /* padrão: abrir quadrado/retângulo puxando */
+var ancoraEmbacadoVideo = null;
 function definirEmbacandoVideo(ligado){
   embacandoVideo = ligado;
   $("vPreview").classList.toggle("embacando", ligado);
   $("vBtnEmbacar").setAttribute("aria-pressed", String(ligado));
   $("vBtnEmbacar").textContent = ligado ? "Pronto — parar de embaçar" : "Embaçar com o dedo";
   if (ligado && ajustandoVideo) $("vBtnAjustar").click();
-  if (ligado) toast(vCarregado ? "Passe o dedo sobre o pedaço que quer embaçar." : "Envie o vídeo primeiro, depois embaçe com o dedo.");
+  if (ligado) toast(!vCarregado ? "Envie o vídeo primeiro, depois embaçe com o dedo." :
+    modoEmbacarVideo === "retangulo" ? "Pause no ponto certo, toque e puxe com o dedo para abrir o quadrado sobre o rosto. Vale 10 segundos a partir daqui — ajuste no timer abaixo." :
+    modoEmbacarVideo === "forma" ? "Desenhe com o dedo um círculo ou quadrado em volta do pedaço que quer esconder." :
+    "Passe o dedo sobre o pedaço que quer embaçar.");
 }
 function marcarEmbacadoVideo(rx, ry, fase){
   if (!vCarregado || !vEl.videoWidth) return;
-  if (fase === "fim"){ atualizarBotoesEmbacar(); salvarRascunhoAgora(); return; }
+  if (!Array.isArray(vState.embacados)) vState.embacados = [];
+  if (fase === "fim"){
+    var ultimo = vState.embacados[vState.embacados.length-1];
+    if (ultimo && ultimo.tipo === "retangulo" && (ultimo.w < .06 || ultimo.h < .04)){
+      /* toque sem puxar: abre um quadradinho em volta do toque */
+      var cx = ultimo.x + ultimo.w/2, cy = ultimo.y + ultimo.h/2;
+      ultimo.w = Math.max(ultimo.w, .18); ultimo.h = Math.max(ultimo.h, .12);
+      ultimo.x = cx - ultimo.w/2; ultimo.y = cy - ultimo.h/2;
+    }
+    if (ultimo && ultimo.tipo === "forma" && ultimo.pontos.length < 3)
+      vState.embacados.pop();
+    ancoraEmbacadoVideo = null;
+    atualizarBotoesEmbacar(); desenharVideoPreview(); salvarRascunhoAgora(); return;
+  }
   var g = geometriaMidia(1080, 1920, vEl.videoWidth, vEl.videoHeight, vState);
   var u = (rx*1080 - g.x)/g.dw, v = (ry*1920 - g.y)/g.dh;
-  if (!Array.isArray(vState.embacados)) vState.embacados = [];
-  if (fase === "inicio") vState.embacados.push({ r:58/g.dw, pontos:[[u, v]] });
-  else {
-    var traco = vState.embacados[vState.embacados.length-1]; if (!traco) return;
-    var ult = traco.pontos[traco.pontos.length-1];
-    if (Math.hypot((u-ult[0])*g.dw, (v-ult[1])*g.dh) < 14) return;
-    traco.pontos.push([u, v]);
+  if (fase === "inicio"){
+    ancoraEmbacadoVideo = [u, v];
+    var iniT = Math.round((vEl.currentTime || 0) * 10) / 10, fimT = iniT + 10, durT = duracaoVideo();
+    if (durT > 0) fimT = Math.min(fimT, Math.round(durT * 10) / 10);
+    if (fimT - iniT < .5) iniT = Math.max(0, fimT - 10);
+    if (modoEmbacarVideo === "retangulo")
+      vState.embacados.push({ tipo:"retangulo", x:u, y:v, w:0, h:0, inicio:iniT, fim:fimT });
+    else if (modoEmbacarVideo === "forma")
+      vState.embacados.push({ tipo:"forma", pontos:[[u, v]], inicio:iniT, fim:fimT });
+    else
+      vState.embacados.push({ tipo:"traco", r:58/g.dw, pontos:[[u, v]], inicio:iniT, fim:fimT });
+  } else {
+    var item = vState.embacados[vState.embacados.length-1]; if (!item) return;
+    if (item.tipo === "retangulo" && ancoraEmbacadoVideo){
+      item.x = Math.min(ancoraEmbacadoVideo[0], u);
+      item.y = Math.min(ancoraEmbacadoVideo[1], v);
+      item.w = Math.abs(u - ancoraEmbacadoVideo[0]);
+      item.h = Math.abs(v - ancoraEmbacadoVideo[1]);
+    } else if (item.tipo === "forma" || item.tipo === "traco"){
+      var ult = item.pontos[item.pontos.length-1];
+      var minimo = item.tipo === "forma" ? 8 : 14;
+      if (Math.hypot((u-ult[0])*g.dw, (v-ult[1])*g.dh) < minimo) return;
+      item.pontos.push([u, v]);
+    }
   }
   agendarDesenhoVideo(); agendarSalvarRascunho();
 }
+
+function ultimoEmbacadoVideo(){
+  var lista = (typeof vState !== "undefined" && vState) ? normalizarEmbacados(vState.embacados) : [];
+  return lista.length ? lista[lista.length-1] : null;
+}
+function atualizarTimerEmbacado(){
+  var caixa = $("vTimerEmbacado"); if (!caixa) return;
+  var item = ultimoEmbacadoVideo();
+  caixa.hidden = !item;
+  if (!item) return;
+  var dur = (typeof duracaoVideo === "function") ? duracaoVideo() : 0;
+  if (item.inicio == null){
+    $("vTimerTexto").textContent = "Último embaçado: vídeo todo";
+    $("vTimerInicio").value = 0; $("vTimerFim").value = dur ? Math.round(dur*10)/10 : "";
+  } else {
+    $("vTimerTexto").textContent = "Último embaçado: " + fmtTempo(item.inicio) + " → " + fmtTempo(item.fim) + " (" + Math.round((item.fim-item.inicio)*10)/10 + "s) — fora desse tempo ele some";
+    if (document.activeElement !== $("vTimerInicio")) $("vTimerInicio").value = item.inicio;
+    if (document.activeElement !== $("vTimerFim")) $("vTimerFim").value = item.fim;
+  }
+}
+function definirTimerUltimo(inicio, fim){
+  if (!vState.embacados || !vState.embacados.length) return;
+  var item = vState.embacados[vState.embacados.length-1];
+  if (inicio == null){ delete item.inicio; delete item.fim; }
+  else {
+    inicio = Math.max(0, Number(inicio) || 0); fim = Number(fim);
+    if (!isFinite(fim) || fim <= inicio) fim = inicio + 10;
+    item.inicio = Math.round(inicio*10)/10; item.fim = Math.round(fim*10)/10;
+  }
+  atualizarTimerEmbacado(); desenharVideoPreview(); agendarSalvarRascunho();
+}
+$("vTimerInicio").addEventListener("change", function(e){ definirTimerUltimo(e.target.value, $("vTimerFim").value); });
+$("vTimerFim").addEventListener("change", function(e){ definirTimerUltimo($("vTimerInicio").value, e.target.value); });
+$("vTimerAgora").addEventListener("click", function(){
+  var ini = Math.round((vEl.currentTime || 0)*10)/10, dur = duracaoVideo(), fim = ini + 10;
+  if (dur > 0) fim = Math.min(fim, Math.round(dur*10)/10);
+  if (fim - ini < .5) ini = Math.max(0, fim - 10);
+  definirTimerUltimo(ini, fim);
+});
+$("vTimer10").addEventListener("click", function(){
+  var item = ultimoEmbacadoVideo(); var ini = item && item.inicio != null ? item.inicio : Math.round((vEl.currentTime || 0)*10)/10;
+  definirTimerUltimo(ini, ini + 10);
+});
+$("vTimerTodo").addEventListener("click", function(){ definirTimerUltimo(null); });
 $("vBtnEmbacar").addEventListener("click", function(){ definirEmbacandoVideo(!embacandoVideo); });
+document.querySelectorAll("[data-modo-embacar]").forEach(function(b){
+  b.addEventListener("click", function(){
+    modoEmbacarVideo = b.getAttribute("data-modo-embacar");
+    document.querySelectorAll("[data-modo-embacar]").forEach(function(o){
+      o.setAttribute("aria-pressed", String(o === b)); });
+    if (!embacandoVideo) definirEmbacandoVideo(true);
+    else definirEmbacandoVideo(true); /* repete a dica do modo escolhido */
+  });
+});
 $("vBtnDesfazerEmbacado").addEventListener("click", function(){
   if (!vState.embacados || !vState.embacados.length) return;
   vState.embacados.pop(); atualizarBotoesEmbacar(); desenharVideoPreview(); agendarSalvarRascunho();
@@ -2638,7 +2823,7 @@ function desenharQuadroOffline(ctx, W, H, t, cache, fonte, rotacao){
         else c.drawImage(fonte, -dw/2, -dh/2, dw, dh);
         c.restore();
       }
-    });
+    }, { tempo:t });
   }
   ctx.drawImage(cache.texto, 0, Math.round(H * 0.40));
   var dur = duracaoVideo();
@@ -4141,7 +4326,7 @@ async function gerarVideo(){
   if (normalizarEmbacados(vState.embacados).length){
     /* Segurança: a nuvem atual ainda não aplica o embaçado. Não mandar
        vídeo de acidente para lá achando que saiu escondido. */
-    if (confirm("Você embaçou um pedaço do vídeo. A nuvem ainda não aplica esse embaçado, então este vídeo precisa gerar NESTE APARELHO para sair escondido (pode demorar/travar).\n\nOK = gerar neste aparelho com o embaçado.\nCancelar = voltar sem gerar."))
+    if (confirm("Você embaçou uma área do vídeo (vale no tempo marcado no timer). A nuvem ainda não aplica esse embaçado, então este vídeo precisa gerar NESTE APARELHO para sair escondido (pode demorar/travar).\n\nOK = gerar neste aparelho com o embaçado.\nCancelar = voltar sem gerar."))
       gerarVideoNoAparelho();
     return;
   }
