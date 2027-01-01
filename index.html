@@ -275,6 +275,29 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
   box-shadow:0 14px 34px rgba(0,0,0,.45);transition:.25s;max-width:92vw;text-align:center}
 #toast.mostra{opacity:1;transform:translateX(-50%) translateY(0)}
 [hidden]{display:none!important}
+
+/* Modelo H — operação limpa no celular: embaçamento logo abaixo do player */
+.preview-box{padding:10px}
+.btn-upload{min-height:50px;margin-top:10px}
+.v-controles{margin-top:10px}
+.status-video{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:center;margin-top:8px}
+.status-video .v-info{margin:0}
+.bloco-embacar{margin-top:10px;padding:10px;border:1px solid var(--linha);border-radius:16px;background:rgba(255,255,255,.03);text-align:left}
+.bloco-embacar .btn-embacar{margin-top:0;min-height:54px}
+.linha-modo-embacar button,.linha-embacar button,.timer-botoes button{min-height:48px}
+.timer-embacado{margin-top:10px}
+.timer-embacado p{margin:0 0 10px;font-weight:700;line-height:1.35}
+.timer-campos input{min-height:48px;font-size:16px}
+.btn-continuar{min-height:56px}
+.status-linha{color:var(--muted);font-size:13.5px;margin:0 0 12px;line-height:1.4}
+.ajuda-final{margin-top:18px;border:1px solid var(--linha);border-radius:16px;background:var(--painel);padding:0 16px}
+.ajuda-final summary{min-height:52px;display:flex;align-items:center;cursor:pointer;font-weight:800}
+.ajuda-final .ajuda-conteudo{padding:0 0 8px}
+.ajuda-final h2{font-size:16px;margin:16px 0 8px}
+@media (max-width:640px){
+  .layout{gap:12px}.controles{gap:12px}.card{padding:14px}
+  .linha-modo-embacar{gap:6px}.linha-embacar{gap:6px}
+}
 </style>
 </head>
 <body>
@@ -315,7 +338,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
             <button data-pf="feed" aria-pressed="true">Feed</button>
             <button data-pf="story" aria-pressed="false">Story</button>
           </span>
-          <span class="chip" id="chipFormato">Feed 4:5 · 1080×1350</span>
+          <span class="chip" id="chipFormato" hidden>Feed 4:5 · 1080×1350</span>
           <span class="chip exemplo" id="chipExemplo">Foto de exemplo</span>
         </div>
         <button class="btn-ajustar" id="btnAjustarFoto" type="button" aria-pressed="false">Ajustar enquadramento da foto</button>
@@ -328,16 +351,15 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
     <div class="controles">
       <section class="card">
         <h2>1 · Fotos da matéria</h2>
-        <p class="ajuda">A Foto 1 é a capa do carrossel — só ela leva tarja, etiqueta vermelha, manchete e logo. Da Foto 2 em diante, a foto sai limpa de texto — sem etiqueta, manchete nem degradê, só com a logo discreta no canto superior. Use as setas para mudar a ordem e toque numa foto para editar o enquadramento. Foto grande de câmera é reduzida automaticamente ao entrar — não trava a geração.</p>
         <input id="inputFotos" class="input-arquivo" type="file" accept="image/*" multiple aria-label="Enviar fotos">
         <div class="thumbs" id="thumbs"></div>
       </section>
 
       <section class="card">
         <h2>2 · Manchete e etiqueta</h2>
-        <p class="ajuda" id="editandoQual">Editando a Foto 1 (capa).</p>
+        <p class="status-linha" id="editandoQual">Editando a Foto 1 (capa).</p>
         <div class="linha-switch" id="linhaMancheteOn">
-          <div class="txt">Mostrar manchete<small>Desligue para foto limpa, só com a tarja e a logo</small></div>
+          <div class="txt">Mostrar manchete</div>
           <label class="switch"><input type="checkbox" id="fMancheteOn" checked aria-label="Mostrar manchete"><i></i></label>
         </div>
         <div id="camposManchete">
@@ -348,7 +370,6 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
           <label class="campo"><span>Manchete</span>
             <textarea id="fManchete" maxlength="180" placeholder="Escreva a manchete da matéria…"></textarea>
           </label>
-          <p class="ajuda" style="margin-top:-6px">A manchete sai em <strong>caixa alta e tamanho fixo</strong>, curta ou longa. Escreva curto para caber em até 4 linhas; o detalhe vai na legenda.</p>
           <div class="duas">
             <label class="campo"><span>Fonte da notícia (opcional)</span>
               <input id="fFonteNoticia" type="text" maxlength="60" placeholder="Ex.: Prefeitura de Teresópolis" autocomplete="off">
@@ -362,7 +383,6 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>3 · Enquadramento</h2>
-        <p class="ajuda">Para posicionar arrastando, toque em “Ajustar enquadramento da foto” junto à prévia. Suba a manchete se ela cair sobre um rosto.</p>
         <div class="slider-linha">
           <div class="cab"><span>Zoom da foto</span><output id="outZoom">100%</output></div>
           <input type="range" id="fZoom" min="100" max="400" value="100" aria-label="Zoom da foto">
@@ -372,7 +392,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
           <input type="range" id="fPosManchete" min="0" max="100" value="0" aria-label="Posição da manchete">
         </div>
         <div class="linha-switch" style="padding-bottom:0">
-          <div class="txt">Área segura do Instagram<small>Moldura tracejada só na prévia, não sai na arte</small></div>
+          <div class="txt">Área segura do Instagram</div>
           <label class="switch"><input type="checkbox" id="fSegura" checked aria-label="Mostrar área segura"><i></i></label>
         </div>
         <div style="margin-top:14px"><button class="btn-sec" id="btnCentralizar" type="button">Centralizar foto</button></div>
@@ -380,21 +400,19 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>4 · Formato de saída</h2>
-        <p class="ajuda">Feed para o carrossel, Story para os stories — ou gere os dois de uma vez.</p>
         <div class="formatos" id="formatos">
           <button data-fmt="feed" aria-pressed="true">Feed<small>4:5 · 1080×1350</small></button>
           <button data-fmt="story" aria-pressed="false">Story<small>9:16 · 1080×1920</small></button>
           <button data-fmt="both" aria-pressed="false">Os dois<small>Feed + Story</small></button>
         </div>
         <div class="linha-switch" style="margin-top:14px;padding-bottom:0">
-          <div class="txt">Arte de encerramento<small>Cartão “Siga a TV Cidade” para fechar o carrossel</small></div>
+          <div class="txt">Arte de encerramento</div>
           <label class="switch"><input type="checkbox" id="fEncerramento" checked aria-label="Incluir arte de encerramento"><i></i></label>
         </div>
       </section>
 
       <section class="card">
         <h2>5 · Gerar e salvar</h2>
-        <p class="ajuda">Um toque gera e salva todas as imagens de uma vez, uma por vez. Depois, escolha o destino nos botões abaixo do resultado.</p>
         <button class="btn-gerar" id="btnGerar" type="button">Gerar e salvar</button>
         <div id="saida" hidden>
           <div class="confirmacao" id="confirmacaoFotos" role="status">
@@ -415,7 +433,6 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
 
       <section class="card">
         <h2>Legenda pronta</h2>
-        <p class="ajuda">Montada a partir da capa. Ajuste se quiser e copie para colar na publicação.</p>
         <textarea class="legenda-box" id="legenda" aria-label="Legenda da publicação"></textarea>
         <button class="btn-sec" id="btnCopiarLegenda" type="button">Copiar legenda</button>
       </section>
@@ -427,38 +444,30 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
       <div class="preview-box">
         <canvas id="vPreview" width="540" height="960" aria-label="Prévia do vídeo com a tarja"></canvas>
         <video id="vEl" playsinline preload="metadata"></video>
-        <label class="btn-upload" id="vBtnUploadTopo" for="vInput" tabindex="0" role="button">＋ Enviar vídeo bruto (MP4 ou MOV)</label>
-        <div class="preview-meta">
-          <span class="chip">Reel / Story 9:16 · 30 fps constantes</span>
-          <span class="chip exemplo" id="vChipSemVideo">Nenhum vídeo enviado</span>
-        </div>
+        <label class="btn-upload" id="vBtnUploadTopo" for="vInput" tabindex="0" role="button">＋ Enviar vídeo bruto</label>
+        <input id="vInput" class="input-arquivo" type="file" accept="video/*" aria-label="Enviar vídeo bruto">
+        <div class="status-video"><span style="display:none" class="chip exemplo" id="vChipSemVideo">Nenhum vídeo enviado</span><p class="v-info" id="vInfo">Nenhum vídeo escolhido ainda.</p></div>
+        <p class="aviso-render" id="vAvisoGrande" hidden></p>
+        <label style="display:none" class="btn-sec" id="vBtnTrocar" for="vInput" tabindex="0" role="button">Escolher vídeo</label>
         <div class="v-controles">
           <button class="btn-play" id="vBtnPlay" type="button" disabled aria-label="Reproduzir ou pausar a prévia">▶</button>
           <input type="range" id="vSeek" min="0" max="1000" value="0" disabled aria-label="Posição do vídeo">
           <span class="v-tempo" id="vTempo">0:00 / 0:00</span>
         </div>
-        <button class="btn-ajustar" id="vBtnAjustar" type="button" aria-pressed="false">Ajustar enquadramento do vídeo</button>
-        <button class="btn-ajustar btn-embacar" id="vBtnEmbacar" type="button" aria-pressed="false">Embaçar com o dedo</button>
-        <div class="linha-modo-embacar" role="group" aria-label="Forma de embaçar no vídeo"><button type="button" data-modo-embacar="retangulo" aria-pressed="true">▭ Quadrado</button><button type="button" data-modo-embacar="forma" aria-pressed="false">◯ Forma livre</button><button type="button" data-modo-embacar="traco" aria-pressed="false">✎ Pincel</button></div>
-        <div class="linha-embacar"><button id="vBtnDesfazerEmbacado" type="button" disabled>Desfazer embaçado</button><button id="vBtnLimparEmbacado" type="button" disabled>Limpar embaçado</button></div>
-        <div class="timer-embacado" id="vTimerEmbacado" hidden><p id="vTimerTexto">Embaçado</p><div class="timer-botoes"><button id="vTimerEntrada" type="button">● Marcar entrada aqui</button><button id="vTimerSaida" type="button">■ Marcar saída aqui</button></div><div class="timer-campos"><label>Entrada (segundos)<input id="vTimerInicio" type="number" min="0" step="0.5" inputmode="decimal"></label><label>Saída (segundos)<input id="vTimerFim" type="number" min="0" step="0.5" inputmode="decimal" placeholder="marcar"></label></div></div>
+        <section class="bloco-embacar" aria-label="Embaçamento do vídeo">
+          <button class="btn-ajustar btn-embacar" id="vBtnEmbacar" type="button" aria-pressed="false">Embaçar com o dedo</button>
+          <div class="linha-modo-embacar" role="group" aria-label="Forma de embaçar no vídeo"><button type="button" data-modo-embacar="retangulo" aria-pressed="true">▭ Quadrado</button><button type="button" data-modo-embacar="forma" aria-pressed="false">◯ Forma livre</button><button type="button" data-modo-embacar="traco" aria-pressed="false">✎ Pincel</button></div>
+          <div class="linha-embacar"><button id="vBtnDesfazerEmbacado" type="button" disabled>Desfazer</button><button id="vBtnLimparEmbacado" type="button" disabled>Limpar</button></div>
+          <div class="timer-embacado" id="vTimerEmbacado"><p id="vTimerTexto">Embaçado: marque a área no vídeo</p><div class="timer-botoes"><button id="vTimerEntrada" type="button" disabled>● Marcar entrada aqui</button><button id="vTimerSaida" type="button" disabled>■ Marcar saída aqui</button></div><div class="timer-campos"><label>Entrada (s)<input id="vTimerInicio" disabled type="number" min="0" step="0.5" inputmode="decimal"></label><label>Saída (s)<input id="vTimerFim" disabled type="number" min="0" step="0.5" inputmode="decimal" placeholder="marcar"></label></div></div>
+        </section>
         <button class="btn-continuar" id="vBtnContinuar" type="button">Vídeo pronto para manchete ↓</button>
+        <button class="btn-ajustar" id="vBtnAjustar" type="button" aria-pressed="false">Ajustar enquadramento</button>
       </div>
     </section>
 
     <div class="controles">
-      <section class="card">
-        <h2>1 · Vídeo bruto</h2>
-        <p class="ajuda">Escolha o vídeo da galeria do telefone. Ao gerar, o bruto vai para a renderização na nuvem da TV Cidade (não trava o telefone) e volta pronto com a tarja; o bruto é apagado do servidor ao terminar. Se a nuvem falhar, o editor oferece gerar neste aparelho. Vídeo de até 95 MB.</p>
-        <input id="vInput" class="input-arquivo" type="file" accept="video/*" aria-label="Enviar vídeo bruto">
-        <p class="v-info" id="vInfo">Nenhum vídeo escolhido ainda.</p>
-        <p class="aviso-render" id="vAvisoGrande" hidden></p>
-        <div style="margin-top:14px"><label class="btn-sec" id="vBtnTrocar" for="vInput" tabindex="0" role="button">Escolher vídeo</label></div>
-      </section>
-
       <section class="card" id="vCardManchete">
-        <h2>2 · Manchete e etiqueta</h2>
-        <p class="ajuda">A etiqueta vermelha e a manchete ficam na tela durante o vídeo todo, sobre o degradê suave.</p>
+        <h2>1 · Manchete e etiqueta</h2>
         <label class="campo"><span>Etiqueta (tema ou local)</span>
           <input id="vCategoria" type="text" maxlength="28" value="TERESÓPOLIS" placeholder="Ex.: TERESÓPOLIS" autocomplete="off">
         </label>
@@ -466,7 +475,6 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
         <label class="campo"><span>Manchete</span>
           <textarea id="vManchete" maxlength="180" placeholder="Escreva a manchete da matéria…"></textarea>
         </label>
-        <p class="ajuda" style="margin-top:-6px">A manchete sai em <strong>caixa alta e tamanho fixo</strong>, curta ou longa. Escreva curto para caber em até 4 linhas; o detalhe vai na legenda.</p>
         <div class="duas">
           <label class="campo"><span>Fonte da notícia (opcional)</span>
             <input id="vFonteNoticia" type="text" maxlength="60" placeholder="Ex.: Prefeitura de Teresópolis" autocomplete="off">
@@ -478,8 +486,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
       </section>
 
       <section class="card">
-        <h2>3 · Enquadramento</h2>
-        <p class="ajuda">O vídeo entra original, inteiro, sem zoom automático — o zoom é só manual, se quiser preencher a tela. Para posicionar arrastando, toque em “Ajustar enquadramento do vídeo” junto à prévia, e suba a manchete se ela cair sobre um rosto.</p>
+        <h2>2 · Enquadramento</h2>
         <div class="slider-linha">
           <div class="cab"><span>Zoom do vídeo</span><output id="vOutZoom">100%</output></div>
           <input type="range" id="vZoom" min="100" max="400" value="100" aria-label="Zoom do vídeo">
@@ -492,8 +499,7 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
       </section>
 
       <section class="card">
-        <h2>4 · Gerar vídeo</h2>
-        <p class="ajuda" id="vAjudaGerar">Um toque envia o bruto e gera o vídeo <strong>na nuvem</strong>, sem travar este aparelho: volta em <strong>1 a 3 minutos</strong>, liso, com o áudio original, em <strong>MP4 padrão (H.264 + AAC)</strong> — roda no WhatsApp, no Instagram e no Facebook. Na primeira vez pede o seu PIN pessoal (fica guardado neste aparelho). A nuvem usa o vídeo inteiro, original, sem zoom manual. Se a nuvem falhar, o editor oferece gerar neste aparelho. Ao terminar, ele salva na galeria e os destinos aparecem logo abaixo.</p>
+        <h2>3 · Gerar vídeo</h2>
         <div class="slider-linha">
           <div class="cab"><span>Qualidade do vídeo</span></div>
           <div class="formatos" id="vQualidades" style="grid-template-columns:1fr 1fr">
@@ -531,6 +537,40 @@ input[type=range]{width:100%;height:40px;accent-color:#4d82e8;margin:0}
       </section>
     </div>
   </div>
+
+  <details class="ajuda-final" id="ajudaFinal">
+    <summary>Ajuda e explicações</summary>
+    <div class="ajuda-conteudo">
+      <h2>Fotos</h2>
+      <p class="ajuda">A Foto 1 é a capa do carrossel — só ela leva tarja, etiqueta vermelha, manchete e logo. Da Foto 2 em diante, a foto sai limpa de texto — sem etiqueta, manchete nem degradê, só com a logo discreta no canto superior. Use as setas para mudar a ordem e toque numa foto para editar o enquadramento. Foto grande de câmera é reduzida automaticamente ao entrar — não trava a geração.</p>
+        
+      <p class="ajuda" style="margin-top:-6px">A manchete sai em <strong>caixa alta e tamanho fixo</strong>, curta ou longa. Escreva curto para caber em até 4 linhas; o detalhe vai na legenda.</p>
+          
+      <p class="ajuda">Suba a manchete se ela cair sobre um rosto.</p>
+        
+      <p class="ajuda">Feed para o carrossel, Story para os stories — ou gere os dois de uma vez.</p>
+        
+      <p class="ajuda">Um toque gera e salva todas as imagens de uma vez, uma por vez. Depois, escolha o destino nos botões abaixo do resultado.</p>
+        
+      <p class="ajuda">Montada a partir da capa. Ajuste se quiser e copie para colar na publicação.</p>
+        
+      <p class="ajuda">Desligue para foto limpa, só com a tarja e a logo.</p>
+      <p class="ajuda">Moldura tracejada só na prévia, não sai na arte.</p>
+      <p class="ajuda">Cartão “Siga a TV Cidade” para fechar o carrossel.</p>
+      <h2>Vídeo</h2>
+      <p class="ajuda">Escolha o vídeo da galeria do telefone. Ao gerar, o bruto vai para a renderização na nuvem da TV Cidade (não trava o telefone) e volta pronto com a tarja; o bruto é apagado do servidor ao terminar. Se a nuvem falhar, o editor oferece gerar neste aparelho. Vídeo de até 95 MB.</p>
+        
+      <p class="ajuda">A etiqueta vermelha e a manchete ficam na tela durante o vídeo todo, sobre o degradê suave.</p>
+        
+      <p class="ajuda" style="margin-top:-6px">A manchete sai em <strong>caixa alta e tamanho fixo</strong>, curta ou longa. Escreva curto para caber em até 4 linhas; o detalhe vai na legenda.</p>
+        
+      <p class="ajuda">O vídeo entra original, inteiro, sem zoom automático — o zoom é só manual, se quiser preencher a tela. Suba a manchete se ela cair sobre um rosto.</p>
+        
+      <p class="ajuda" id="vAjudaGerar">Um toque envia o bruto e gera o vídeo <strong>na nuvem</strong>, sem travar este aparelho: volta em <strong>1 a 3 minutos</strong>, liso, com o áudio original, em <strong>MP4 padrão (H.264 + AAC)</strong> — roda no WhatsApp, no Instagram e no Facebook. Na primeira vez pede o seu PIN pessoal (fica guardado neste aparelho). A nuvem usa o vídeo inteiro, original, sem zoom manual. Se a nuvem falhar, o editor oferece gerar neste aparelho. Ao terminar, ele salva na galeria e os destinos aparecem logo abaixo.</p>
+        
+      <p class="ajuda">Vídeo em Reel/Story 9:16, 30 fps constantes. O embaçamento fica logo abaixo do player: marque a área, a entrada e a saída; fora desse intervalo o embaçado some.</p>
+    </div>
+  </details>
 
   <div class="sair-linha">
     <button class="btn-sair" id="btnSair" type="button">Sair / esquecer senha neste aparelho</button>
@@ -2596,18 +2636,24 @@ function ultimoEmbacadoVideo(){
 function atualizarTimerEmbacado(){
   var caixa = $("vTimerEmbacado"); if (!caixa) return;
   var item = ultimoEmbacadoVideo();
-  caixa.hidden = !item;
-  if (!item) return;
+  caixa.hidden = false;
+  ["vTimerEntrada","vTimerSaida","vTimerInicio","vTimerFim"].forEach(function(id){ $(id).disabled = !item; });
+  if (!item){
+    $("vTimerTexto").textContent = "Embaçado: marque a área no vídeo";
+    if (document.activeElement !== $("vTimerInicio")) $("vTimerInicio").value = "";
+    if (document.activeElement !== $("vTimerFim")) $("vTimerFim").value = "";
+    return;
+  }
   var ini = item.inicio, fim = item.fim;
   if (ini != null && fim != null)
     $("vTimerTexto").textContent = "Embaçado: entrada " + fmtTempo(ini) + " → saída " + fmtTempo(fim) +
-      " (" + Math.round((fim-ini)*10)/10 + "s) — antes da entrada e depois da saída ele some";
+      " (" + Math.round((fim-ini)*10)/10 + "s)";
   else if (ini != null)
-    $("vTimerTexto").textContent = "Entrada marcada: " + fmtTempo(ini) + " · saída ainda não marcada — avance o vídeo e toque em Marcar saída aqui";
+    $("vTimerTexto").textContent = "Entrada " + fmtTempo(ini) + " · falta marcar a saída";
   else if (fim != null)
-    $("vTimerTexto").textContent = "Saída marcada: " + fmtTempo(fim) + " · entrada ainda não marcada — volte ao ponto inicial e toque em Marcar entrada aqui";
+    $("vTimerTexto").textContent = "Saída " + fmtTempo(fim) + " · falta marcar a entrada";
   else
-    $("vTimerTexto").textContent = "Embaçado sem entrada/saída — marque os dois pontos abaixo";
+    $("vTimerTexto").textContent = "Embaçado: marque entrada e saída";
   if (document.activeElement !== $("vTimerInicio")) $("vTimerInicio").value = ini != null ? ini : "";
   if (document.activeElement !== $("vTimerFim")) $("vTimerFim").value = fim != null ? fim : "";
 }
